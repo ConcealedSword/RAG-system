@@ -586,3 +586,60 @@ again on the next scan — worth deciding with the user whether to keep
 them registered for real ingestion or unregister the third-party repo.
 
 **Milestone 3 (Parts 1 + 2) checkpoint fully met.**
+
+## Milestone 4 — Retrieval pipeline (2026-09-02)
+
+**Built:**
+- `backend/api/app/retrieval/` — the hybrid retrieval pipeline:
+  - `bm25.py` — lexical search via `rank_bm25`'s `BM25Okapi`, index built
+    fresh per query over active (+`project_scope`-filtered) chunk text.
+    Chosen over Postgres `ts_rank`/tsvector after discussion: true BM25 as
+    the Technical Spec names (ts_rank is a different, cruder formula), no
+    new migration/GIN index needed, and negligible cost at the current
+    corpus size (~150 chunks across 17 documents).
+  - `vector_search.py` — Qdrant search over the `chunks` collection using
+    a query-time bge-m3 embedding (`api/app/embeddings.py`, mirrors the
+    ingestion-worker's `embed_texts`). Chunk vector payloads only carry
+    `document_id` (no status/`project_scope` field), so scope filtering
+    resolves allowed document ids from Postgres first
+    (`retrieval/scope.py`) and filters Qdrant by `document_id` via
+    `MatchAny`, rather than a payload field that was never written.
+  - `rrf_fusion.py` — standard Reciprocal Rank Fusion (k=60) over the two
+    ranked lists, returning `bm25_rank`/`vector_rank`/`fused_rank`/
+    `fused_score` per chunk — matches the `queries.retrieved_chunks`
+    schema shape (chunk ids + bm25_rank + vector_rank + fused_rank).
+  - `pipeline.py` — `retrieve(query, project_scope=None, top_k=10)`, the
+    single callable retrieval step Milestone 5's ReAct loop will invoke
+    repeatedly per the spec's "no looping logic lives here yet" framing.
+    Hydrates fused chunk ids back into full rows (text, type, page/slide,
+    document_id) in one Postgres round-trip.
+  - Both BM25 and vector search are scoped to `active` documents only, so
+    `disabled`/`failed`/`missing`/`removed` documents never surface —
+    verified live (see below), not just by code inspection.
+- `POST /retrieval/query` (`backend/api/app/routers/retrieval.py`) — a
+  manual entry point for exercising the pipeline directly at this
+  checkpoint. Distinct from the eventual `/chat/query` (Milestone 5),
+  which will call `retrieve()` internally as part of the ReAct loop.
+- Added `rank-bm25==0.2.2` to `backend/api/requirements.txt`.
+
+**Verified against the real ingested corpus (17 active documents, ~150
+chunks, including a real AI/ML notes document covering RAG, BM25, and
+vector search concepts):**
+- `"what is retrieval augmented generation"` correctly top-ranked the
+  actual RAG definition chunk from `AI-Notes.docx` (`bm25_rank: 1`,
+  `vector_rank: 1`, `fused_rank: 1`).
+- A second, unrelated query (`"how does BM25 differ from vector search"`)
+  returned different, independently-correct, on-topic results —
+  confirms `retrieve()` is stateless and safe to call twice in a row with
+  different queries, per the checkpoint requirement.
+- **Active-only filtering, verified live**: disabled `AI-Notes.docx` via
+  the existing `/ingestion/documents/{id}/disable` endpoint, re-ran the
+  identical RAG query, and confirmed every chunk from that document
+  dropped out of both the BM25 and vector result sets (top result shifted
+  entirely to other documents). Re-enabled it afterward and confirmed all
+  17 documents returned to `status = active`.
+- **Performance**: end-to-end query latency (embed + BM25 + Qdrant search
+  + RRF + hydration) measured at ~0.47s, within the spec's ~1-2s budget.
+
+**Milestone 4 checkpoint met.** Not yet started: Milestone 5 (generation,
+citations, ReAct loop).

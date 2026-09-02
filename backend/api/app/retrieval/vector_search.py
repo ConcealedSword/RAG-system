@@ -1,0 +1,31 @@
+from qdrant_client.http import models as qmodels
+
+from ..embeddings import embed_query
+from ..qdrant_store import CHUNKS_COLLECTION, get_client
+from .scope import active_document_ids
+
+
+def vector_search(query: str, project_scope: str | None, top_k: int) -> list[tuple[str, float]]:
+    """Returns [(chunk_id, score), ...] ranked best-first, over active (+scoped) chunk vectors.
+
+    Qdrant chunk payloads only carry document_id (no status/project_scope), so
+    the active/scope filter is applied by resolving allowed document ids from
+    Postgres first, then filtering the vector search to those ids.
+    """
+    doc_ids = active_document_ids(project_scope)
+    if not doc_ids:
+        return []
+
+    query_vector = embed_query(query)
+    query_filter = qmodels.Filter(
+        must=[qmodels.FieldCondition(key="document_id", match=qmodels.MatchAny(any=doc_ids))]
+    )
+
+    hits = get_client().search(
+        collection_name=CHUNKS_COLLECTION,
+        query_vector=query_vector,
+        query_filter=query_filter,
+        limit=top_k,
+        with_payload=False,
+    )
+    return [(str(hit.id), hit.score) for hit in hits]
