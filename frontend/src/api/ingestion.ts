@@ -1,0 +1,76 @@
+import { apiFetch } from "./client";
+import type {
+  ApproveDecision,
+  ApproveResponse,
+  BrowseResult,
+  ChunksPage,
+  DeletedFileDecision,
+  DocumentRecord,
+  RegisteredPath,
+  ScanResult,
+} from "./types";
+
+export function listPaths(): Promise<RegisteredPath[]> {
+  return apiFetch("/ingestion/paths");
+}
+
+export function registerPath(path: string): Promise<RegisteredPath> {
+  return apiFetch("/ingestion/paths", {
+    method: "POST",
+    body: JSON.stringify({ path }),
+  });
+}
+
+export function removePath(id: string): Promise<{ deleted: boolean }> {
+  return apiFetch(`/ingestion/paths/${id}`, { method: "DELETE" });
+}
+
+export function runScan(): Promise<ScanResult> {
+  return apiFetch("/ingestion/scan", { method: "POST" });
+}
+
+export function approveScan(
+  scanId: string,
+  decisions: ApproveDecision[],
+  deletedDecisions: DeletedFileDecision[] = []
+): Promise<ApproveResponse> {
+  return apiFetch("/ingestion/approve", {
+    method: "POST",
+    body: JSON.stringify({ scan_id: scanId, decisions, deleted_decisions: deletedDecisions }),
+  });
+}
+
+export function listDocuments(): Promise<DocumentRecord[]> {
+  return apiFetch("/ingestion/documents");
+}
+
+export function disableDocument(id: string): Promise<{ id: string; status: string }> {
+  return apiFetch(`/ingestion/documents/${id}/disable`, { method: "POST" });
+}
+
+export function enableDocument(id: string): Promise<{ id: string; status: string }> {
+  return apiFetch(`/ingestion/documents/${id}/enable`, { method: "POST" });
+}
+
+export function removeDocumentEmbeddings(
+  id: string
+): Promise<{ removed: boolean; chunk_count: number }> {
+  return apiFetch(`/ingestion/documents/${id}/embeddings`, { method: "DELETE" });
+}
+
+export function deleteDocument(id: string): Promise<{ deleted: boolean }> {
+  return apiFetch(`/ingestion/documents/${id}`, { method: "DELETE" });
+}
+
+export function listDocumentChunks(
+  id: string,
+  page: number,
+  pageSize: number = 20
+): Promise<ChunksPage> {
+  return apiFetch(`/ingestion/documents/${id}/chunks?page=${page}&page_size=${pageSize}`);
+}
+
+export function browsePath(path?: string): Promise<BrowseResult> {
+  const query = path ? `?path=${encodeURIComponent(path)}` : "";
+  return apiFetch(`/ingestion/browse${query}`);
+}

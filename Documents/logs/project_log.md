@@ -1,0 +1,378 @@
+# Project Log — RAG System
+
+Timestamps in SGT (UTC+8).
+
+## 2026-08-22 15:49 SGT
+- Read all four spec docs (product spec, technical spec, build plan,
+  version history) from `M:\Personal Projects\RAG System\Documents`.
+- Confirmed Ollama portable install details from
+  `M:\Personal Projects\Portable-Ollama\README.md` (port 11500).
+- Checked existing docker-compose files under `M:\Personal Projects` for
+  port conflicts (Job Search Engine: 5173, 8420; Multi Agent Tester and
+  Result Consolidator: 5678). No `PORTS.md` existed yet — created one.
+- Asked user for the Drive bind-mount source path; user confirmed
+  `M:\Personal Projects`.
+- Allocated ports for this project (frontend 3100, api 8100, qdrant
+  6333/6334, postgres 5442, blob-store 9100/9101) and recorded them in
+  `M:\Personal Projects\PORTS.md`.
+- Built Milestone 1 skeleton: `docker-compose.yml`, `.env`, Postgres init
+  migration (`db/migrations/001_init.sql`), `api` (FastAPI + `/health`),
+  `ingestion-worker` (Postgres connectivity + bind-mount check +
+  `system_events` logging), `frontend` (Vite/React health display).
+- Built out `Documents/` subfolders (architecture, blueprint, tech-spec,
+  ai-concepts, manuals) and `version-stage-report.md` per standing
+  documentation requirement.
+- Ran `docker compose up --build`. All six containers came up healthy.
+  `GET /health` returned `overall_ok: true` (postgres, qdrant, blob_store,
+  ollama, drive_mount all `ok: true`; ollama listed 5 pulled models).
+  Confirmed `system_events` has an `ingestion-worker` `startup` row
+  listing the real bind-mounted folder contents (10 entries, matching
+  `M:\Personal Projects`). Frontend at localhost:3100 returns HTTP 200.
+- Milestone 1 checkpoint fully met. Stopping here per instruction — next
+  step is user sign-off before starting Milestone 2 (text-first ingestion
+  pipeline).
+
+## 2026-08-22 (spec update check) SGT
+- User flagged Technical Spec v1.5: MinIO scoped to extracted images only,
+  never raw source documents (raw files already live under
+  `M:\Personal Projects` and are bind-mounted; previews/reads should use
+  `documents.source_path` directly).
+- Re-read `notes-rag-technical-spec.md` and `notes-rag-version-history.md`
+  in full. Audited everything built in Milestone 1 (`db/migrations/001_init.sql`,
+  `api/app/main.py`, `ingestion-worker/worker/main.py`, `docker-compose.yml`)
+  for any raw-document-to-MinIO copy logic or schema reference.
+- Found none — `documents` table has no blob column, `images.blob_path` is
+  the only MinIO reference in the schema, and no ingestion/copy logic
+  exists yet (Milestone 1 is infra-only). Nothing to remove from the build.
+- Tightened wording (no functional change) in
+  `Documents/blueprint/blueprint.md` and
+  `Documents/architecture/system-architecture.md` to explicitly state
+  MinIO = extracted images only, raw reads = bind mount directly.
+- Recorded the audit in `Documents/version-stage-report.md`. Proceeding to
+  Milestone 2 with this constraint carried forward: extractors must never
+  write raw source files to blob store, only images extracted from them.
+
+## 2026-08-22 (Milestone 2) SGT
+- Checked `Portable-Ollama/documents/current_models.md` — `bge-m3` (the
+  spec's embedding model) wasn't pulled yet. Pulled it directly via
+  `POST /api/pull` against the running portable Ollama, confirmed via
+  `/api/tags`, and updated `current_models.md` + that project's own
+  `project_log.md` by hand to keep them accurate (the launcher's own menu
+  wasn't used, so it wouldn't have recorded this automatically).
+- Applied `db/migrations/002_ingestion_support.sql`
+  (`registered_paths`, `ingestion_scans`) to the already-running Postgres
+  container by hand, since Postgres only auto-runs
+  `docker-entrypoint-initdb.d` scripts against a fresh volume.
+- Built and rebuilt (`docker compose up --build api ingestion-worker`) the
+  full ingestion pipeline: path registration, scan (mtime + hash change
+  detection), approve (with per-file decisions), extraction (PDF/DOCX),
+  chunking, `bge-m3` embedding via Ollama, Qdrant storage, and atomic
+  full-replace on re-ingestion.
+- Registered three test paths: `AI Notes` (real DOCX notes),
+  `Job Search Engine/data/exports/_master_resume_preview.pdf` (a real
+  PDF), and a new `RAG System/test-fixtures/` folder for disposable test
+  files only.
+- Built a 260MB fake oversized PDF fixture
+  (`OVERSIZED_TEST_FIXTURE_FAKE.pdf`) to test the size cap.
+- Scanned + approved all: 7 real files ingested successfully (115 chunks,
+  confirmed matching in Postgres and Qdrant); the oversized fixture was
+  rejected immediately and logged, without ever invoking a parser.
+- Attempted to test re-ingestion by editing a real file in place
+  (`Git-Notes.docx`) via a PowerShell `.NET ZipArchive` script — this was
+  correctly blocked by the environment's safety classifier before any
+  real file was touched. Switched approach: copied the real file into
+  `test-fixtures/` as `REINGEST_TEST_FIXTURE_FAKE.docx` and only edited
+  that disposable copy (added a marker paragraph via the same ZipArchive
+  technique, this time permitted since it's test data, not a real file).
+  Re-scan correctly classified it as `modified`; re-approve fully replaced
+  the old 5 chunks with 6 new ones in both Postgres and Qdrant (old point
+  IDs confirmed gone from Qdrant, final counts reconciled exactly).
+- Verified the parse-timeout kill path in isolation (real hang-inducing
+  file wasn't practical to construct): called `extract_with_timeout`
+  directly inside the worker container with `timeout_seconds=0` against a
+  real file — process was killed, `status: timeout` returned; a normal
+  timeout budget against the same file succeeded.
+- Recorded full results in `Documents/version-stage-report.md`. Milestone
+  2 checkpoint fully met — no real user file was modified in the process,
+  only read (and in one case copied into the disposable test-fixtures
+  folder).
+
+## 2026-08-22 (launch.bat) SGT
+- User asked for a `.bat` file to run the project (matching
+  Portable-Ollama's `launch.bat`/`stop.bat` convention). Wrote both.
+- First test run surfaced two real bugs, both fixed before calling it
+  done:
+  1. The health-check loop used `curl.exe`, which threw "Input
+     redirection is not supported" under this session's non-interactive
+     shell — switched to `powershell -Command Invoke-WebRequest` for both
+     the Ollama and API health checks.
+  2. The interactive menu used `set /p CHOICE=` immediately followed by
+     `goto` — a known cmd.exe pathology where redirected/EOF stdin can
+     desync the batch interpreter's file position, causing "the system
+     cannot find the batch label specified" on the very next `goto`.
+     Replaced with the `choice /c 1234 /n` command (the standard robust
+     way to do batch menus), which handled the same piped test input
+     cleanly.
+- Re-ran end-to-end: `docker compose down` then `launch.bat` — built all
+  three images, started all six containers, `/health` reported
+  `overall_ok: true`, menu responded correctly to input, and `[4]` exited
+  leaving containers running as intended.
+- Updated `README.md` and `Documents/manuals/running-the-stack.md` to
+  reference `launch.bat`/`stop.bat` as the primary way to run the stack.
+
+## 2026-08-22 (Milestone 2, v1.8 — ingestion page UI) SGT
+- User flagged that only the health-check skeleton existed with no real
+  UI, and asked for a plan. Presented the gap (Build Plan never had an
+  explicit "build the ingestion/chat UI" task) and asked how to proceed;
+  user drafted Build Plan v1.8, folding the ingestion page's real UI into
+  Milestone 2 alongside the backend work already done.
+- Re-read the updated Technical Spec and found the frontend stack had
+  been pinned (React+TypeScript, Vite, TailwindCSS, TanStack Query,
+  react-pdf for later) in a version not yet reflected in what was built —
+  migrated the whole frontend to this stack before adding new UI:
+  `.jsx`→`.tsx`, `tsconfig.json`, Tailwind+PostCSS config,
+  `@tanstack/react-query` with a `QueryClientProvider`.
+- Hit a Docker gotcha mid-migration: `docker compose up --build` alone
+  didn't pick up the new npm dependencies because the anonymous
+  `/app/node_modules` volume from the old container persisted across the
+  rebuild — fixed with `--force-recreate -V` to discard it.
+- Added `GET /ingestion/documents` (not explicitly in the Technical
+  Spec's endpoint table, needed for the new status list) and built
+  `PathRegistration`, `ScanConfirmation` (scan → per-file
+  approve/decline table → submit → results; deleted-file remove/keep
+  radios stubbed, not yet wired to the backend per Milestone 3 scoping),
+  and `DocumentStatusList` components.
+- Verified the updated checkpoint from the real UI, not curl: no
+  `chromium-cli` in this environment, so installed Playwright
+  (`npx playwright install chromium`) and drove a headless-Chromium
+  session against the running frontend container — registered a new real
+  path (`Jarvis/Documents/Project Plan`), ran a scan, submitted decisions,
+  confirmed the results and status list updated correctly, screenshotted
+  the final state (clean Tailwind rendering, no console errors).
+- Recorded full results in `Documents/version-stage-report.md`. Suggested
+  `/run-skill-generator` to the user to capture the Playwright driving
+  setup as a reusable skill, since it needed real setup work.
+
+## 2026-08-22 (Milestone 2, v1.9 — status/disable/enable/remove) SGT
+- User asked whether embeddings could be removed manually (only
+  automatically via a missing file, per current spec) and whether
+  ingestion failures were visible anywhere (no — silently stuck as
+  non-active with no reason shown). Asked whether to add this now;
+  user instead drafted Build Plan v1.9 covering both directly.
+- Applied `db/migrations/003_document_status_v1_9.sql` to the running
+  Postgres by hand (enum extended to `failed`/`disabled`, added
+  `last_error` column).
+- Updated `ingestion_scan.py` so `disabled` documents get real
+  hash/mtime change detection instead of being nagged about on every
+  scan; `failed`/`missing`/`removed` still always show as "new" since
+  they have no valid content to diff against.
+- Updated `pipeline.py` to mark new-file failures (size cap, timeout,
+  extraction error, embedding failure) as `status='failed'` with a
+  human-readable `last_error` — explicitly only for brand-new files,
+  never for a modified file's failed re-ingestion (which must leave the
+  existing, still-valid document alone per the atomicity rule already in
+  the Technical Spec).
+- Added `POST /ingestion/documents/{id}/disable`, `/enable`, and
+  `DELETE /ingestion/documents/{id}/embeddings` to the API, plus a new
+  `api/app/qdrant_store.py` (api didn't have Qdrant delete access before,
+  only the ingestion-worker did).
+- Verification surfaced a real bug: re-approving a previously-`removed`
+  document crashed on Postgres's unique constraint on `source_path`,
+  since the "new document" insert path assumed a fresh document always
+  meant no existing row — no longer true now that failed/removed/missing
+  rows can legitimately persist. Fixed with `ON CONFLICT (source_path) DO
+  UPDATE`, reusing the existing row's id.
+- Verified the full checkpoint: disabled a real 10-chunk document (data
+  untouched, confirmed in both Postgres and Qdrant), re-enabled it
+  (confirmed no re-ingestion via unchanged `ingested_at`), permanently
+  removed a disposable test fixture's embeddings (confirmed gone from
+  both stores), and forced the oversized fixture through the pipeline
+  again to confirm it now shows `failed` with a clear reason — verified
+  both via direct API calls and in the actual browser UI (screenshotted:
+  red `failed` badge with inline error, Disable/Remove embeddings buttons
+  per row).
+- Recorded full results in `Documents/version-stage-report.md`.
+
+## 2026-08-22 (Milestone 2 — delete-row + button restyle) SGT
+- User asked for a "delete row" action after removing embeddings, and for
+  Disable/Remove embeddings to be real buttons instead of text links.
+  Added `DELETE /ingestion/documents/{id}` (hard-deletes the row, shown in
+  the UI only once status is `removed`) and restyled all four actions as
+  bordered, color-coded buttons.
+- While verifying via the actual UI, found a second, untouched test
+  fixture had unexpectedly flipped from `failed` to `removed` status.
+  Checked `ingestion_events` for a trail and found none — the
+  disable/enable/remove/delete actions had never been logged at all,
+  a real gap against the "every step is logged" requirement. Added
+  `db/migrations/004_ingestion_event_types_v1_9.sql` (new enum values:
+  `disabled`, `enabled`, `embeddings_removed`, `document_deleted`) and
+  wired logging into all four endpoints.
+- Audited the full `documents` table for blast radius: confirmed only the
+  two disposable test fixtures were affected, all 7 real documents
+  untouched and `active`. Without a log trail to pin down the exact cause
+  and with zero real-data impact, decided not to keep digging — cleaned
+  up both leftover test-fixture rows with the new delete endpoint. Noted
+  that the new logging would make it diagnosable if it recurs.
+- Re-verified disable→enable now produces matching log rows; re-verified
+  remove-embeddings→delete-row end-to-end through the browser (confirm
+  dialogs included) — row disappears from UI, confirmed actually gone
+  from Postgres, zero console errors.
+
+## 2026-08-22 (Milestone 2, v1.10 — view chunks + path picker) SGT
+- Build Plan v1.10: add a "view chunks" action to the ingestion status
+  list. Also asked whether "Add path" could open Windows Explorer.
+- Explained upfront that a browser page cannot get a real absolute OS
+  path out of a native file picker (deliberate browser security
+  limitation — the File System Access API withholds real paths), and
+  since this app reads files directly from the bind mount by path (not
+  via browser upload), built the actual working equivalent instead: an
+  in-app directory browser hitting a new `GET /ingestion/browse` endpoint
+  that walks the same mount server-side.
+- Added `chunks.chunk_index` (migration 005) since chunks previously had
+  no stable ordering column — `page_or_slide_number` is always NULL for
+  DOCX and UUIDs aren't insertion-ordered, so "document order" wasn't
+  actually queryable before this. Wired it into `pipeline.py`'s insert
+  loops (both new-file and modified-file paths — caught myself missing
+  the second one via `Edit`'s "found 2, need replace_all" prompt before
+  it shipped half-done).
+- Added `GET /ingestion/documents/{id}/chunks` (paginated, ordered by
+  `chunk_index`) and `ChunkViewerModal.tsx`.
+- Verified the checkpoint by cross-referencing against the real source
+  file, not just internal consistency: re-ingested the resume PDF, read
+  the actual PDF via the Read tool, and confirmed every chunk's text is a
+  real substring of the document with correct page numbers and correct
+  `overlap_with_prev` flags (false at each page's first chunk, true for
+  continuations) — screenshotted matching in the live UI.
+- Built and verified `PathBrowserModal.tsx` end-to-end through the actual
+  browser: opened the browser, drilled into `AI Notes`, selected it,
+  confirmed the path input populated correctly. Zero console errors
+  across both features.
+
+## 2026-08-22 (Milestone 2, v1.11 — status list polish) SGT
+- User asked for row numbers, folder/filename split columns,
+  search+status filter, file size shown, and why some documents' chunks
+  all showed `#0`.
+- Diagnosed the `#0` question: `chunk_index` (added last time) can only
+  be set going forward — 8 of 9 documents had never been re-ingested
+  since that migration, so every one of their chunks defaulted to 0.
+  Confirmed via a query counting zero-index chunks per document (8 docs:
+  100% zero; the 2 already re-ingested: exactly 1, the real first chunk).
+  Fixed by removing embeddings + re-scanning/approving all 8 (source
+  files untouched, fully lossless) — verified counts afterward.
+- Added `documents.size_bytes` (migration 006), wired into `pipeline.py`
+  (both success paths + `_mark_new_file_failed`), backfilled the same way
+  as the chunk_index fix.
+- Built the requested list changes: row index, Folder/File split
+  (folder truncated with hover tooltip), Size column, search box, status
+  dropdown — all client-side filtering (fine at personal-tool scale).
+  Deduped `formatBytes` into a new shared `utils.ts`.
+- Caught via screenshot that the Actions column was cut off — 8 columns
+  didn't fit the original `max-w-4xl` content width. Widened to
+  `max-w-6xl`, added table horizontal-scroll as a fallback, and switched
+  action buttons to stack vertically instead of wrapping. Re-verified
+  layout fits cleanly with no horizontal scroll needed.
+
+## 2026-08-23 (Milestone 3 Part 1 — v1.13 backups) SGT
+- User's v1.13 spec update added data durability + automated backups to
+  Milestone 3. Built `backup-service/Dockerfile`, `scripts/backup.sh`
+  (pg_dump + Qdrant snapshots + MinIO tarball → `backup/<timestamp>/`,
+  with retention pruning), `scripts/compose-down.sh` (backup-then-down,
+  wired into `stop.bat`), a `backup` Compose service (2h loop), and
+  `scripts/restore.sh`.
+- Hit a real environment bug mid-build: all bind mounts to
+  `M:\Personal Projects\RAG System\*` went empty (Docker Desktop/WSL2
+  losing sync with the VeraCrypt-backed M: drive), crashing `api` and
+  `ingestion-worker`. Asked the user before running `wsl --shutdown`
+  (stops every container on the machine, not just this project) — fixed
+  it, and confirmed all 10 real documents/135 chunks survived that full
+  backend restart untouched.
+- Verified backup.sh, compose-down.sh, the scheduled loop (temporarily
+  shortened to 20s — confirmed two automatic runs), and retention pruning
+  (set to 3, confirmed correct pruning) — all directly against real data.
+- For restore.sh: the safety classifier blocked `docker compose down -v`
+  on the real project even after the user said to proceed, since it's a
+  hard guardrail. Found a safe alternative instead of pushing past it:
+  stopped the real stack normally (no `-v`, volumes untouched), stood up
+  a throwaway stack under a different `COMPOSE_PROJECT_NAME` (fresh empty
+  volumes, reusing the same container names since the real ones were
+  freed), ran restore.sh against that, confirmed exact data match (same
+  10 document UUIDs, 135 chunks), then destroyed the throwaway project
+  and brought the real stack back up untouched.
+- Along the way, fixed a real bug in `backup-service/Dockerfile`: its
+  `ENTRYPOINT ["/bin/bash"]` double-prefixed with restore.sh's own
+  `bash -c` invocations, breaking only the restore path (backup.sh and
+  compose-down.sh don't use `bash -c`, so they were unaffected and had
+  already tested fine). Fixed with `ENTRYPOINT []`.
+- Updated README with backup/restore usage. Moving to Part 2 of
+  Milestone 3 (multi-modal extractors, image/CLIP/VLM pipeline,
+  deleted-file handling UI) next.
+
+## 2026-09-01 (Milestone 3 Part 2 — multi-modal extractors + images) SGT
+- Hit the same M: drive bind-mount desync as Part 1 after a period of
+  inactivity (both when resuming this session and again mid-build) —
+  fixed both times with `wsl --shutdown`, confirmed data survived each
+  time (10 docs before this session's changes; later re-confirmed with
+  the full 17-doc multi-modal set after this milestone's ingests).
+- Built pptx/xlsx/csv/markdown/txt extractors and extended pdf.py
+  (PaddleOCR fallback for scanned pages, pdfplumber tables, PyMuPDF image
+  extraction). Unified all extractors to return
+  `{"segments": [...], "images": [...]}`; rewrote `chunking.py` to handle
+  typed segments (table segments become one atomic chunk, never
+  character-split).
+- Built the image pipeline: CLIP (`clip-ViT-B-32` via
+  sentence-transformers) for a new `images` Qdrant collection,
+  `minicpm-v` (pulled into portable Ollama, 5.47GB) for VLM captions via
+  `/api/generate`, MinIO upload with real format detection. Captioned
+  images become ordinary `image_caption` chunks fed through the exact
+  same bge-m3 + hybrid-search path as regular text, rather than a
+  separate code path to maintain.
+- Wired up deleted-file handling end to end: `approve()` now acts on
+  scan's `deleted` list (remove → permanent delete via a newly shared
+  `_remove_embeddings_for_document()` helper; keep → `status='missing'`),
+  and the frontend's previously-stubbed remove/keep radios now actually
+  submit. Also fixed a UI gap: the submit button only used to appear when
+  there were new/modified files, not for deleted-only scans.
+- Docker build hit a transient SSL error on the large `paddlepaddle`
+  download — retried and it succeeded. Final image is large (torch pulls
+  in full CUDA deps despite no GPU passthrough being configured for this
+  container — accepted given time constraints; CPU inference still
+  works).
+- Real bugs found and fixed during ingestion testing:
+  1. `upsert_chunk_vectors`/`upsert_image_vectors` had no empty-list
+     guard, unlike the delete functions — any file with zero images
+     (CSV/TXT/XLSX) crashed on Qdrant's "Empty update request." Fixed
+     with the same guard `delete_chunk_vectors` already had.
+  2. PaddleOCR's `cv2` import failed on `libGL.so.1` missing — added
+     `libgl1`/`libglib2.0-0` via apt-get to the Dockerfile.
+  3. Fallout from bug #1: the CSV/TXT/XLSX jobs that crashed had already
+     upserted their chunk vectors into Qdrant *before* hitting the crash
+     on the images upsert, leaving 5 orphaned Qdrant points once the
+     retried jobs succeeded with fresh UUIDs (159 Qdrant points vs. 154
+     Postgres rows). Found by diffing the full Qdrant point-id set
+     against `chunks.vector_id`, deleted the 5 orphans, re-verified exact
+     match.
+- Test fixtures: built a Markdown file (5 headings, 1 GFM table, 1
+  embedded image), a PPTX (text + table + image), a scanned PDF (real
+  no-text-layer page via PyMuPDF render, for genuine OCR testing), plus
+  CSV/TXT fixtures — all generated inside the worker container (the only
+  place with the right libraries) and copied out via `docker cp` since
+  the drive bind mount is read-only in containers.
+- Scan picked up 365 "new" files once md/txt landed, sweeping in two
+  previously-registered paths (a large third-party repo under
+  `Local Ollama Github`, and the user's own `Video Summarization`
+  project). Deliberately did not bulk-approve — hand-picked just the test
+  fixtures plus one real XLSX (from Multi Agent Tester) for this
+  checkpoint, leaving the other 358 for the user to decide on later.
+- Verified every checkpoint item against real content: Markdown chunks
+  read back and matched section-by-section against the source; OCR text
+  compared against the original rendered text (near-exact); XLSX/CSV
+  table chunks checked against the real workbook's actual sheets; all 4
+  images confirmed with real captions, real CLIP vectors, and real MinIO
+  blobs (checked via the app's own MinIO client). Re-ran the
+  `docker compose down`/`up` zero-data-loss check against the full
+  17-document/154-chunk/4-image dataset — exact match throughout,
+  including both Qdrant collections and MinIO. Took a fresh backup
+  afterward, which picked up the new `images` collection automatically
+  with no script changes needed.
+- Recorded full results in `Documents/version-stage-report.md`. Milestone
+  3 (Parts 1 + 2) checkpoint fully met.

@@ -1,0 +1,143 @@
+services:
+  frontend:
+    build:
+      context: ./frontend
+    container_name: rag-frontend
+    ports:
+      - "${FRONTEND_PORT}:5173"
+    environment:
+      - VITE_API_BASE_URL=http://localhost:${API_PORT}
+    volumes:
+      - ./frontend:/app
+      - /app/node_modules
+    depends_on:
+      - api
+
+  api:
+    build:
+      context: ./api
+    container_name: rag-api
+    ports:
+      - "${API_PORT}:8000"
+    environment:
+      - POSTGRES_HOST=postgres
+      - POSTGRES_PORT=5432
+      - POSTGRES_USER=${POSTGRES_USER}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD}
+      - POSTGRES_DB=${POSTGRES_DB}
+      - QDRANT_HOST=qdrant
+      - QDRANT_PORT=6333
+      - MINIO_ENDPOINT=blob-store:9000
+      - MINIO_ROOT_USER=${MINIO_ROOT_USER}
+      - MINIO_ROOT_PASSWORD=${MINIO_ROOT_PASSWORD}
+      - MINIO_BUCKET=${MINIO_BUCKET}
+      - OLLAMA_BASE_URL=${OLLAMA_BASE_URL}
+      - DRIVE_MOUNT_TARGET=${DRIVE_MOUNT_TARGET}
+      - DRIVE_MOUNT_SOURCE=${DRIVE_MOUNT_SOURCE}
+      - INGESTION_WORKER_URL=http://ingestion-worker:8000
+    volumes:
+      - ./api:/app
+      - "${DRIVE_MOUNT_SOURCE}:${DRIVE_MOUNT_TARGET}:ro"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      - postgres
+      - qdrant
+      - blob-store
+
+  ingestion-worker:
+    build:
+      context: ./ingestion-worker
+    container_name: rag-ingestion-worker
+    environment:
+      - POSTGRES_HOST=postgres
+      - POSTGRES_PORT=5432
+      - POSTGRES_USER=${POSTGRES_USER}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD}
+      - POSTGRES_DB=${POSTGRES_DB}
+      - QDRANT_HOST=qdrant
+      - QDRANT_PORT=6333
+      - MINIO_ENDPOINT=blob-store:9000
+      - MINIO_ROOT_USER=${MINIO_ROOT_USER}
+      - MINIO_ROOT_PASSWORD=${MINIO_ROOT_PASSWORD}
+      - MINIO_BUCKET=${MINIO_BUCKET}
+      - OLLAMA_BASE_URL=${OLLAMA_BASE_URL}
+      - DRIVE_MOUNT_TARGET=${DRIVE_MOUNT_TARGET}
+      - DRIVE_MOUNT_SOURCE=${DRIVE_MOUNT_SOURCE}
+      - PARSE_TIMEOUT_SECONDS=60
+      - PARSE_SIZE_CAP_BYTES=262144000
+      - VLM_MODEL=${VLM_MODEL:-minicpm-v}
+    volumes:
+      - ./ingestion-worker:/app
+      - "${DRIVE_MOUNT_SOURCE}:${DRIVE_MOUNT_TARGET}:ro"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      - postgres
+      - qdrant
+      - blob-store
+
+  qdrant:
+    image: qdrant/qdrant:latest
+    container_name: rag-qdrant
+    ports:
+      - "${QDRANT_PORT}:6333"
+      - "${QDRANT_GRPC_PORT}:6334"
+    volumes:
+      - qdrant-data:/qdrant/storage
+
+  postgres:
+    image: postgres:16-alpine
+    container_name: rag-postgres
+    ports:
+      - "${POSTGRES_PORT}:5432"
+    environment:
+      - POSTGRES_USER=${POSTGRES_USER}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD}
+      - POSTGRES_DB=${POSTGRES_DB}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./db/migrations:/docker-entrypoint-initdb.d
+
+  blob-store:
+    image: minio/minio:latest
+    container_name: rag-blob-store
+    command: server /data --console-address ":9001"
+    ports:
+      - "${MINIO_API_PORT}:9000"
+      - "${MINIO_CONSOLE_PORT}:9001"
+    environment:
+      - MINIO_ROOT_USER=${MINIO_ROOT_USER}
+      - MINIO_ROOT_PASSWORD=${MINIO_ROOT_PASSWORD}
+    volumes:
+      - blob-data:/data
+
+  backup:
+    build:
+      context: ./backup-service
+    container_name: rag-backup
+    environment:
+      - POSTGRES_HOST=postgres
+      - POSTGRES_PORT=5432
+      - POSTGRES_USER=${POSTGRES_USER}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD}
+      - POSTGRES_DB=${POSTGRES_DB}
+      - QDRANT_HOST=qdrant
+      - QDRANT_PORT=6333
+      - BACKUP_ROOT=/backup
+      - MINIO_DATA_DIR=/minio-data
+      - BACKUP_RETENTION=${BACKUP_RETENTION:-20}
+    volumes:
+      - ./scripts:/scripts:ro
+      - ./backup:/backup
+      - blob-data:/minio-data
+    command: ["bash", "-c", "while true; do /scripts/backup.sh; sleep ${BACKUP_INTERVAL_SECONDS:-7200}; done"]
+    depends_on:
+      - postgres
+      - qdrant
+      - blob-store
+
+volumes:
+  qdrant-data:
+  postgres-data:
+  blob-data:

@@ -1,0 +1,26 @@
+# Secrets / local config
+.env
+.env.local
+
+# Node
+node_modules/
+dist/
+*.tsbuildinfo
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Backups — real dumps of ingested data, never committed
+backup/*
+!backup/.gitkeep
+
+# Disposable test fixtures — regenerated as needed, not tracked
+test-fixtures/*
+!test-fixtures/.gitkeep
+
+# OS/editor cruft
+.DS_Store
+Thumbs.db
