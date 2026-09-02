@@ -30,11 +30,12 @@ cd "M:\Personal Projects\RAG System"
 docker compose up --build
 ```
 
-Use `stop.bat` to stop everything — it runs `scripts/compose-down.sh`
-under the hood, which takes a fresh backup before calling
-`docker compose down`. **Avoid calling `docker compose down` directly**;
-use `stop.bat` or `scripts/compose-down.sh` so a backup always exists
-before shutdown.
+Use `stop.bat` to stop everything — it runs
+`backend/backup-service/backup_scripts/compose-down.sh` under the hood,
+which takes a fresh backup before calling `docker compose down`. **Avoid
+calling `docker compose down` directly**; use `stop.bat` or
+`backend/backup-service/backup_scripts/compose-down.sh` so a backup
+always exists before shutdown.
 
 ## Backups
 
@@ -46,11 +47,14 @@ an accidental `docker compose down -v`, volume corruption, or moving to a
 new machine:
 
 - **Automatic, every 2 hours:** the `backup` Compose service runs
-  `scripts/backup.sh` on a loop in the background (configurable via
-  `BACKUP_INTERVAL_SECONDS` in `.env`), independent of shutdown — so even
-  an abrupt stop (power loss, `docker kill`) leaves a recent backup.
-- **Before every deliberate shutdown:** `stop.bat` / `scripts/compose-down.sh`
-  take a fresh backup first, then call `docker compose down`.
+  `backend/backup-service/backup_scripts/backup.sh` (mounted into the
+  container as `/scripts/backup.sh`) on a loop in the background
+  (configurable via `BACKUP_INTERVAL_SECONDS` in `.env`), independent of
+  shutdown — so even an abrupt stop (power loss, `docker kill`) leaves a
+  recent backup.
+- **Before every deliberate shutdown:** `stop.bat` /
+  `backend/backup-service/backup_scripts/compose-down.sh` take a fresh
+  backup first, then call `docker compose down`.
 - **Manual, on demand:** `docker exec rag-backup /scripts/backup.sh`.
 
 Backups land in `backup/<UTC timestamp>/` at the project root, each
@@ -62,7 +66,7 @@ per Qdrant collection under `qdrant/`, and `minio.tar.gz`. Runs beyond
 containers must already be up):
 ```bash
 # from Git Bash — lists available backups if you omit the timestamp
-scripts/restore.sh 20260823T120555Z
+backend/backup-service/backup_scripts/restore.sh 20260823T120555Z
 ```
 This overwrites current data with the chosen backup — it prompts for
 confirmation (`yes`) before doing anything. It restores Postgres via
@@ -84,8 +88,7 @@ Services (see `M:\Personal Projects\PORTS.md` for the full port registry):
 /backend/api               FastAPI — retrieval, generation, citations, logging
 /backend/ingestion-worker  background worker — parsing, chunking, embedding
 /backend/db/migrations     Postgres schema (applied on first container start)
-/backend/backup-service    Dockerfile for the `backup` compose service
-/scripts                   backup.sh, compose-down.sh, restore.sh
+/backend/backup-service    Dockerfile + backup_scripts/ (backup.sh, compose-down.sh, restore.sh) for the `backup` compose service
 /backup                    timestamped backup runs (backup/<UTC timestamp>/)
 /Documents                 specs + generated docs (architecture, manuals, etc.)
 ```

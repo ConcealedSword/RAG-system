@@ -4,9 +4,9 @@
 # qdrant/blob-store services must already be up (docker compose up them
 # first) since this runs one-off containers against the same network.
 #
-# Usage: scripts/restore.sh <UTC timestamp, e.g. 20260823T120000Z>
+# Usage: backend/backup-service/backup_scripts/restore.sh <UTC timestamp, e.g. 20260823T120000Z>
 set -euo pipefail
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/../../.."
 
 TIMESTAMP="${1:-}"
 if [ -z "$TIMESTAMP" ]; then

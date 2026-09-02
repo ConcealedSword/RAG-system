@@ -400,3 +400,18 @@ Timestamps in SGT (UTC+8).
 - Verified: `GET /health` on the api returns `overall_ok: true` across
   postgres/qdrant/blob_store/ollama/drive_mount; frontend returns HTTP
   200; all 7 containers report `Up`.
+
+## 2026-09-02 22:02 SGT
+- Moved the backup/restore scripts (`backup.sh`, `compose-down.sh`,
+  `restore.sh`) from the top-level `scripts/` folder into
+  `backend/backup-service/backup_scripts/`, alongside the Dockerfile that
+  defines the environment they run in. `scripts/` removed (now empty).
+- Updated `docker-compose.yml`'s `backup` service volume mount
+  (`./backend/backup-service/backup_scripts:/scripts:ro`), the two
+  scripts' `cd "$(dirname "$0")/../../.."` root-finding (now 3 levels up
+  instead of 1, matching the deeper path), `stop.bat`, and the README.
+- Verified: `docker compose up -d --build backup` rebuilt cleanly,
+  `/scripts` inside `rag-backup` shows all three scripts, and a manual
+  `docker exec rag-backup /scripts/backup.sh` completed successfully
+  (postgres dump, both Qdrant collection snapshots, MinIO tarball all
+  ok).

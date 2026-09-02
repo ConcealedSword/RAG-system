@@ -128,7 +128,7 @@ services:
       - MINIO_DATA_DIR=/minio-data
       - BACKUP_RETENTION=${BACKUP_RETENTION:-20}
     volumes:
-      - ./scripts:/scripts:ro
+      - ./backend/backup-service/backup_scripts:/scripts:ro
       - ./backup:/backup
       - blob-data:/minio-data
     command: ["bash", "-c", "while true; do /scripts/backup.sh; sleep ${BACKUP_INTERVAL_SECONDS:-7200}; done"]
