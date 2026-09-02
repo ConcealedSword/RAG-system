@@ -376,3 +376,27 @@ Timestamps in SGT (UTC+8).
   with no script changes needed.
 - Recorded full results in `Documents/version-stage-report.md`. Milestone
   3 (Parts 1 + 2) checkpoint fully met.
+
+## 2026-09-02 21:41 SGT
+- Refactored repo layout: moved `api/`, `ingestion-worker/`, `db/`, and
+  `backup-service/` into a new top-level `backend/` folder (git mv, so
+  history is preserved). `frontend/`, `scripts/`, `backup/`,
+  `test-fixtures/`, and `Documents/` stay at root.
+- Updated `docker-compose.yml` build contexts and bind-mount paths for
+  api, ingestion-worker, postgres (db/migrations), and backup-service to
+  point at `./backend/...`. Updated `README.md`'s project-structure tree
+  to match.
+- `launch.bat`, `stop.bat`, and `scripts/*.sh` needed no changes — they
+  only reference `docker compose` and the root-level `./backup` folder,
+  not the moved paths directly.
+- Ran `docker compose up -d --build`: all 7 services rebuilt and started,
+  but `rag-api`'s `/app` bind mount came up empty (`ModuleNotFoundError:
+  No module named 'app'`) — the known Docker Desktop/WSL2 bind-mount
+  desync with the VeraCrypt-encrypted M: drive, previously seen and fixed
+  the same way earlier in this project. Asked the user before running
+  `wsl --shutdown` (it stops all containers on the machine); user
+  approved. After the restart, `docker compose up -d` brought everything
+  back with a correctly populated bind mount.
+- Verified: `GET /health` on the api returns `overall_ok: true` across
+  postgres/qdrant/blob_store/ollama/drive_mount; frontend returns HTTP
+  200; all 7 containers report `Up`.

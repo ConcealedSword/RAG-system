@@ -80,12 +80,12 @@ Services (see `M:\Personal Projects\PORTS.md` for the full port registry):
 ## Project structure
 
 ```
-/frontend           React (Vite) — ingestion page, chat page, previews
-/api                FastAPI — retrieval, generation, citations, logging
-/ingestion-worker    background worker — parsing, chunking, embedding
-/db/migrations       Postgres schema (applied on first container start)
-/backup-service      Dockerfile for the `backup` compose service
-/scripts             backup.sh, compose-down.sh, restore.sh
-/backup              timestamped backup runs (backup/<UTC timestamp>/)
-/Documents           specs + generated docs (architecture, manuals, etc.)
+/frontend                  React (Vite) — ingestion page, chat page, previews
+/backend/api               FastAPI — retrieval, generation, citations, logging
+/backend/ingestion-worker  background worker — parsing, chunking, embedding
+/backend/db/migrations     Postgres schema (applied on first container start)
+/backend/backup-service    Dockerfile for the `backup` compose service
+/scripts                   backup.sh, compose-down.sh, restore.sh
+/backup                    timestamped backup runs (backup/<UTC timestamp>/)
+/Documents                 specs + generated docs (architecture, manuals, etc.)
 ```
