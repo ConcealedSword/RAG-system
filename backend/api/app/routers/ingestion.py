@@ -3,12 +3,14 @@ import os
 
 import httpx
 from fastapi import APIRouter, HTTPException
+from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
 from ..db import get_connection
 from ..ingestion_scan import SUPPORTED_EXTENSIONS, container_path_to_host, run_scan
 from ..path_utils import DRIVE_MOUNT_SOURCE, DRIVE_MOUNT_TARGET, PathOutsideMountError, host_to_container_path
 from ..blob_store import delete_images
+from ..preview import PreviewConversionError, get_preview_pdf_path
 from ..qdrant_store import delete_chunk_vectors, delete_image_vectors
 
 router = APIRouter(prefix="/ingestion", tags=["ingestion"])
@@ -187,6 +189,96 @@ def list_document_chunks(document_id: str, page: int = 1, page_size: int = 20):
         "page": page,
         "page_size": page_size,
         "chunks": chunks,
+    }
+
+
+@router.get("/documents/{document_id}/preview")
+def preview_document(document_id: str):
+    """Returns a PDF for in-browser preview: the raw file itself if it's
+    already a PDF, or a LibreOffice-converted (and cached) PDF for
+    docx/pptx/xlsx/csv. Standalone images have no PDF preview — the
+    frontend renders those directly as an image instead of calling this."""
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT source_path, file_type, content_hash FROM documents WHERE id = %s",
+                (document_id,),
+            )
+            row = cur.fetchone()
+    if row is None:
+        raise HTTPException(status_code=404, detail="Document not found")
+
+    if row["file_type"] == "image":
+        raise HTTPException(status_code=400, detail="Standalone images have no PDF preview; fetch the file directly")
+
+    try:
+        container_path = host_to_container_path(row["source_path"])
+    except PathOutsideMountError as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
+
+    if not os.path.exists(container_path):
+        raise HTTPException(status_code=404, detail="Source file is missing on disk")
+
+    try:
+        pdf_path = get_preview_pdf_path(container_path, row["file_type"], row["content_hash"])
+    except PreviewConversionError as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
+
+    return FileResponse(pdf_path, media_type="application/pdf")
+
+
+@router.get("/documents/{document_id}/raw")
+def get_raw_document(document_id: str):
+    """Streams the original source file as-is, straight from the bind
+    mount. Used for standalone images (which have no PDF preview) and as
+    the target of the ingestion page's "Open" action."""
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute("SELECT source_path, file_type FROM documents WHERE id = %s", (document_id,))
+            row = cur.fetchone()
+    if row is None:
+        raise HTTPException(status_code=404, detail="Document not found")
+
+    try:
+        container_path = host_to_container_path(row["source_path"])
+    except PathOutsideMountError as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
+
+    if not os.path.exists(container_path):
+        raise HTTPException(status_code=404, detail="Source file is missing on disk")
+
+    return FileResponse(container_path)
+
+
+@router.get("/documents/{document_id}/highlight")
+def get_highlight_region(document_id: str, chunk_id: str | None = None, image_id: str | None = None):
+    """Returns where to draw the citation highlight overlay for a given
+    chunk or image: the page/slide number, and a bounding_box when one is
+    known (images only today — see project log for why text/table chunks
+    only support page-level highlighting, not a precise in-page region)."""
+    if not chunk_id and not image_id:
+        raise HTTPException(status_code=400, detail="chunk_id or image_id is required")
+
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            if image_id:
+                cur.execute(
+                    "SELECT document_id, page_or_slide_number, bounding_box FROM images WHERE id = %s",
+                    (image_id,),
+                )
+            else:
+                cur.execute(
+                    "SELECT document_id, page_or_slide_number, bounding_box, chunk_type FROM chunks WHERE id = %s",
+                    (chunk_id,),
+                )
+            row = cur.fetchone()
+
+    if row is None or str(row["document_id"]) != document_id:
+        raise HTTPException(status_code=404, detail="Chunk or image not found for this document")
+
+    return {
+        "page_or_slide_number": row["page_or_slide_number"],
+        "bounding_box": row["bounding_box"],
     }
 
 

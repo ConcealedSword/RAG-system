@@ -737,3 +737,87 @@ retrieval pass, inline images resolve and render correctly). Reasoning
 trace UI content pending a real reasoning model pull — not a code gap,
 an environment/model-availability gap. Not yet started: Milestone 6
 (document preview and highlighting).
+
+## Milestone 6 — Document preview and highlighting (2026-09-20)
+
+**Built:**
+- `backend/api/app/preview.py` — native PDF passthrough, LibreOffice
+  headless conversion for docx/pptx/xlsx/csv, disk-cached by a SHA-256 of
+  `content_hash` so repeat previews of the same ingested version don't
+  reconvert. `libreoffice` added to `backend/api/Dockerfile`.
+- Three new endpoints in `routers/ingestion.py`: `GET
+  /documents/{id}/preview` (PDF for react-pdf), `GET /documents/{id}/raw`
+  (original file, e.g. for standalone images), `GET
+  /documents/{id}/highlight` (page/slide number + bounding_box for the
+  citation overlay).
+- Frontend: `react-pdf` + `pdfjs-dist` added; new `DocumentPreviewModal.tsx`
+  renders every page, scrolls to and outlines the cited page, and draws a
+  precise highlight box when a bounding_box is known; an "Open" button
+  wired into the ingestion status list per the spec.
+
+**Real bugs found and fixed:**
+1. **Pre-existing coordinate-system bug in stored data**: PDF image
+   bounding boxes were absolute PDF point coordinates while PPTX
+   bounding boxes were already 0-1 normalized fractions — both silently
+   sharing the same `bounding_box` column with no unit indicator. Found
+   by inspecting real stored rows before writing the overlay code that
+   would have consumed them (`{"width": 1275.0, ...}` for a PDF vs.
+   `{"width": 0.4, ...}` for a PPTX — a >3000x scale mismatch that would
+   have rendered PDF highlight boxes absurdly oversized). Fixed
+   `pdf.py`'s `_extract_images` to divide by the page's actual
+   width/height; re-ingested the affected test fixture and confirmed the
+   corrected value plus exact Postgres/Qdrant count parity afterward
+   (154/154 chunks, 4/4 images).
+2. **Frontend anonymous-volume staleness**: the frontend's
+   `/app/node_modules` anonymous volume survived `docker compose up
+   --build`, so a fresh `npm install` for the newly-added `react-pdf`
+   never reached the running container — Vite threw a real 500 trying to
+   import a package absent from the actual mounted `node_modules`. Fixed
+   with `docker compose rm -sf frontend` before `up` to drop the stale
+   volume; confirmed the package present and the component transforming
+   cleanly (HTTP 200 from Vite's dev server, not its error overlay)
+   afterward.
+
+**Scope decision (discussed with the user):** no text/table chunk has
+ever carried a bounding_box — extraction only ever captures full-page
+text as one string. Building real per-chunk text positions was judged
+out of scope for this milestone (a materially larger extraction rework
+requiring re-ingesting the whole corpus); agreed instead on page-level
+highlighting for text/table chunks (jump to and outline the whole cited
+page/slide) and precise in-page boxes for images, which is what the data
+actually supports.
+
+**Verified against real ingested content:**
+- Native PDF preview: instant response, correct content-type, real byte
+  count, no conversion needed.
+- DOCX/XLSX/CSV/PPTX preview: all converted successfully via LibreOffice
+  headless; DOCX output verified as a real, valid PDF (`%PDF-1.7` magic
+  bytes, non-trivial size).
+- Conversion cache: first request ~0.8s (real conversion), identical
+  repeat request ~0.03s (cache hit) — confirmed via the cache directory
+  actually containing the expected file.
+- Standalone image correctly rejected from `/preview` (400, clear
+  message) and served correctly via `/raw`.
+- Highlight endpoint verified against two real cases: a PPTX image with
+  pre-existing correct normalized coordinates, and the newly-fixed PDF
+  image after re-ingestion — both returned correct page number and
+  bounding_box.
+- Cross-checked Postgres vs. Qdrant chunk/image counts after the
+  remove-embeddings + re-ingest cycle used to backfill the bbox fix:
+  exact match, no orphans (154/154, 4/4).
+
+**Open item, not yet resolved:** no browser-automation tool was
+available in this environment this session, so the actual visual
+rendering (opening the modal, seeing a real PDF page, seeing the
+highlight box drawn in the right place) has not been confirmed by either
+the agent or the user in a live browser — only that every touched
+frontend file transforms cleanly via Vite's dev server (a real check
+that catches import/syntax errors, as it did for the node_modules bug
+above, but doesn't confirm visual correctness or runtime-only errors).
+Recommend a manual click-through before treating this milestone as
+fully signed off.
+
+**Milestone 6 checkpoint substantially met** on the backend/data side
+(real, verified conversion pipeline and corrected highlight data); the
+frontend visual click-through is the one item still needing a human
+look. Not yet started: Milestone 7 (chat UX polish).

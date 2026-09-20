@@ -109,3 +109,15 @@ export interface DocumentRecord {
   last_modified: string;
   ingested_at: string;
 }
+
+export interface BoundingBox {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export interface HighlightRegion {
+  page_or_slide_number: number | null;
+  bounding_box: BoundingBox | null;
+}

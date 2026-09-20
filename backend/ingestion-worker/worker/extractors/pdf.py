@@ -51,9 +51,15 @@ def _extract_tables(container_path: str) -> list[dict]:
 
 
 def _extract_images(fitz_doc) -> list[dict]:
+    """bbox is normalized to 0-1 fractions of the page (x/y/width/height),
+    matching pptx.py's convention, so the frontend highlight overlay can
+    treat every file type's bounding_box the same way regardless of the
+    page's actual point/pixel dimensions."""
     images = []
     for page_index in range(len(fitz_doc)):
         page = fitz_doc[page_index]
+        page_width = page.rect.width
+        page_height = page.rect.height
         for img in page.get_images(full=True):
             xref = img[0]
             try:
@@ -66,13 +72,13 @@ def _extract_images(fitz_doc) -> list[dict]:
             bbox = None
             try:
                 rects = page.get_image_rects(xref)
-                if rects:
+                if rects and page_width and page_height:
                     r = rects[0]
                     bbox = {
-                        "x": r.x0,
-                        "y": r.y0,
-                        "width": r.x1 - r.x0,
-                        "height": r.y1 - r.y0,
+                        "x": r.x0 / page_width,
+                        "y": r.y0 / page_height,
+                        "width": (r.x1 - r.x0) / page_width,
+                        "height": (r.y1 - r.y0) / page_height,
                     }
             except Exception:  # noqa: BLE001
                 pass

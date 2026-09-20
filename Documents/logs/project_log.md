@@ -540,3 +540,95 @@ Timestamps in SGT (UTC+8).
   reformulation confirmed live, images appear when relevant); reasoning
   trace display pending a real reasoning model being pulled. Not yet
   started: Milestone 6 (document preview and highlighting).
+
+## 2026-09-20 17:52 SGT — Milestone 6: Document preview and highlighting
+- Built on a `milestone6` branch (off `milestone5`), continuing the
+  branch-per-milestone + PR workflow.
+- Added `backend/api/app/preview.py`: native passthrough for PDFs,
+  LibreOffice headless (`soffice --convert-to pdf`) conversion for
+  docx/pptx/xlsx/csv, cached on disk keyed by a SHA-256 of the document's
+  `content_hash` so re-previewing the same ingested version doesn't
+  reconvert every request. Added `libreoffice` to `backend/api/Dockerfile`.
+- Added three endpoints to `routers/ingestion.py`:
+  - `GET /ingestion/documents/{id}/preview` — returns the PDF (native or
+    converted) for react-pdf rendering; 400 for standalone images (no
+    meaningful PDF preview), 404 if the source file is missing on disk.
+  - `GET /ingestion/documents/{id}/raw` — streams the original source
+    file as-is; used for standalone images and generally useful.
+  - `GET /ingestion/documents/{id}/highlight?chunk_id=|image_id=` —
+    returns `page_or_slide_number` + `bounding_box` for the citation
+    highlight overlay.
+- Frontend: added `react-pdf` + `pdfjs-dist`, built
+  `DocumentPreviewModal.tsx` (renders every page via react-pdf, scrolls
+  to and outlines the cited page, draws a precise highlight box when a
+  `bounding_box` is known), wired an "Open" button into
+  `DocumentStatusList.tsx` per the spec's "'Open' action on the ingestion
+  page using the same preview pipeline."
+- **Real pre-existing data-integrity bug found and fixed**: PDF image
+  bounding boxes (`pdf.py`) were stored in raw PDF point coordinates
+  (`r.x0`, `r.y0`, absolute page units), while PPTX bounding boxes
+  (`pptx.py`) were already normalized to 0-1 fractions of the
+  slide — two incompatible coordinate systems silently sharing the same
+  `bounding_box` column with no unit indicator. This would have made any
+  highlight overlay built on this data render correctly for PPTX images
+  but wrong (or absurdly oversized) for PDF images. Found by inspecting
+  real stored data (`{"x": 0.0, "y": 0.0, "width": 1275.0, "height":
+  1650.0}` for a PDF vs `{"x": 0.1, ..., "width": 0.4, ...}` for a
+  PPTX) before writing any frontend code that would have consumed it.
+  Fixed `_extract_images` in `pdf.py` to divide by the page's actual
+  width/height, matching PPTX's convention. Re-ingested the affected
+  test fixture (`TEST_FIXTURE_scanned.pdf`) after rebuilding
+  ingestion-worker; confirmed the corrected value
+  (`{"x":0,"y":0,"width":1,"height":1}`, correct for a full-page scanned
+  image) and re-verified Postgres/Qdrant chunk and image counts stayed
+  in exact sync (154/154, 4/4) after the remove-embeddings + re-ingest
+  cycle.
+- **Scope decision, discussed and confirmed with the user**: no
+  text/table chunk has ever had a bounding_box (extractors only grab
+  full-page text as one string, no positional data within the page).
+  Rather than take on a much larger extraction rework mid-milestone,
+  agreed to page-level highlighting only for text/table chunks (jump to
+  and outline the whole cited page/slide); image/image_caption chunks
+  get a precise in-page box since that data now exists and is correct.
+  `get_highlight_region` reflects this honestly — it returns whatever
+  bounding_box is actually stored (often null for text chunks) rather
+  than fabricating one.
+- **Real bug found and fixed (frontend infra, not milestone code)**: the
+  frontend's `docker-compose.yml` service mounts an anonymous
+  `/app/node_modules` volume that survives `docker compose up --build`,
+  so after adding `react-pdf` to `package.json` the rebuilt image's fresh
+  `npm install` never actually reached the running container — Vite
+  attempted to import a package that wasn't in the actual `node_modules`
+  and threw a 500. Fixed by `docker compose rm -sf frontend` (drops the
+  stale anonymous volume) before `up`, confirmed `react-pdf`/`pdfjs-dist`
+  present afterward.
+- **Verification approach note**: no browser-automation tool
+  (chromium-cli/Playwright) was available in this environment for this
+  session. Verified frontend correctness instead by curling Vite's dev
+  server directly for each touched `.tsx`/`.ts` file and confirming a
+  200 (a broken import or syntax error surfaces as Vite's own 500 error
+  overlay JSON, as it did for the node_modules bug above, before the
+  fix) — a legitimate way to catch real transform/import errors without
+  a running browser, though it cannot confirm visual rendering or
+  runtime-only (post-render) JS errors. Flagged to the user as an open
+  item: a real browser click-through of the "Open" button and the
+  highlight overlay hasn't been visually confirmed by either the agent
+  or the user yet.
+- Verified via direct API calls against real ingested content: native
+  PDF preview returned instantly (no conversion, correct
+  `application/pdf` content-type, real byte count); DOCX/XLSX/CSV/PPTX
+  all converted successfully via LibreOffice (confirmed via HTTP 200 +
+  valid `%PDF-1.7` magic bytes on the DOCX case); conversion cache
+  verified working (fresh conversion ~0.8s, cached re-request ~0.03s);
+  standalone image correctly rejected from `/preview` with a clear 400
+  and served correctly via `/raw`; highlight endpoint returns correct
+  page + bounding_box for both a PPTX image (pre-existing correct data)
+  and the newly-fixed PDF image.
+- Milestone 6 checkpoint substantially met for the backend/data-model
+  side (real, verified preview conversion + corrected highlight data);
+  the frontend click-through ("click a citation, confirm the correct
+  document opens with the right region highlighted") has not yet been
+  visually confirmed in a real browser — recommend the user do a manual
+  pass on the "Open" button and, once Milestone 7's chat UI exists,
+  clicking an actual citation. Not yet started: Milestone 7 (chat UX
+  polish).
