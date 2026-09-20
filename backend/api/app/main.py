@@ -7,11 +7,13 @@ from fastapi.middleware.cors import CORSMiddleware
 from minio import Minio
 from qdrant_client import QdrantClient
 
-from .routers import ingestion, retrieval
+from .routers import chat, images, ingestion, retrieval
 
 app = FastAPI(title="RAG System API")
 app.include_router(ingestion.router)
 app.include_router(retrieval.router)
+app.include_router(chat.router)
+app.include_router(images.router)
 
 app.add_middleware(
     CORSMiddleware,

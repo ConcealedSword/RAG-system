@@ -460,3 +460,83 @@ Timestamps in SGT (UTC+8).
     hydration), within the spec's ~1-2s budget.
 - Milestone 4 checkpoint met. Not yet started: Milestone 5 (generation,
   citations, ReAct loop).
+
+## 2026-09-20 16:41 SGT — Milestone 5: Generation, citations, and reasoning
+- Built on a new `milestone5` branch (not main), per updated instruction
+  to never push directly to main — will open a PR for review/merge
+  instead of pushing straight to main going forward.
+- Implemented `backend/api/app/generation/`:
+  - `models.py` — `GET /chat/models` lists the spec's named reasoning
+    models (deepseek-r1, qwq, qwen3, phi4-reasoning) that are actually
+    pulled in Ollama, falling back to other installed general-purpose
+    models (explicitly excluding bge-m3/nomic-embed-text/minicpm-v, which
+    are embedding/VLM-only) when none are pulled yet — true today, since
+    only qwen2.5/llama3.2/mistral/codestral/minicpm-v/bge-m3/
+    nomic-embed-text are currently installed. User will pull a real
+    reasoning model later; picker is ready for it.
+  - `llm_client.py` — Ollama `/api/chat` wrapper; `supports_thinking()`
+    gates the `think` field to only the spec's reasoning models, after
+    discovering Ollama returns a hard 400 Bad Request for `think: true`
+    against a non-reasoning model (e.g. qwen2.5) rather than ignoring it.
+  - `prompting.py` — system prompt + `<retrieved_context>`/`<chunk>`
+    delimiters per the spec's prompt-injection mitigation section;
+    separate prompts for the ReAct sufficiency judgment (JSON) and
+    per-statement claim/citation extraction (JSON).
+  - `react_loop.py` — Reason→Act→Observe loop calling Milestone 4's
+    `retrieve()`, judging sufficiency via LLM, reformulating the query on
+    insufficiency, hard-capped at `REACT_MAX_ITERATIONS` (default 3,
+    enforced in code regardless of model judgment) per spec.
+  - `claim_extraction.py` — maps answer statements to chunk ids via an
+    LLM call, discarding any chunk id the model hallucinates that wasn't
+    actually retrieved.
+  - `image_linking.py` — resolves an `image_caption` chunk back to its
+    `images` row (document_id + page/slide + caption_text match), since
+    there's no direct FK — the ingestion pipeline writes captions as
+    synthetic chunks with no back-reference to the `images` table.
+- Added `POST /chat/query` (`routers/chat.py`) — runs the ReAct loop,
+  generates the answer, extracts citations, resolves inline images, and
+  persists to `queries`/`citations`/`retrieval_iterations`.
+- Added `GET /images/{blob_path}` (`routers/images.py`) — streams an
+  extracted image straight from MinIO for inline rendering.
+- **Schema gap found and fixed**: `retrieval_iterations` was fully
+  specified in the Technical Spec's data model but was never actually
+  created by `001_init.sql` or any later migration. Added
+  `008_retrieval_iterations_v_milestone5.sql` and applied it by hand to
+  the running Postgres container (migrations only auto-run on a fresh
+  volume, per existing project convention).
+- **Real bug found and fixed**: the answer-generation prompt initially
+  told the model to "reference chunks by their id," which caused it to
+  literally emit `<chunk id="...">` XML into the answer prose. Fixed by
+  explicitly instructing the model to write plain prose with no chunk
+  ids/XML/tag mentions, since citations are attached separately by the
+  claim-extraction step, not by the model inline.
+- Recurring Docker Desktop/WSL2 M: drive bind-mount desync hit again on
+  the first rebuild after this session's environment change; fixed the
+  same way as before (`wsl --shutdown`, user-approved).
+- **Verified against real ingested content and a real chat query**:
+  - "what is retrieval augmented generation and why does it help prevent
+    hallucinations" → correct, grounded answer citing the real RAG
+    definition chunk from AI-Notes.docx; 2 citations, both mapped to the
+    correct chunk id; single ReAct iteration (context was sufficient
+    immediately).
+  - Deliberately vague query "how do I fix it" → iteration 1 judged
+    insufficient ("does not directly address how to fix something"),
+    reformulated to "How do I troubleshoot and resolve issues with a
+    service running on a server?", iteration 2 found real systemd/
+    systemctl content and judged it sufficient, final answer correctly
+    grounded in that reformulated-query context. Confirms the ReAct loop
+    actually reformulates and re-retrieves, not just a no-op pass.
+  - Image query "is there a graphic about llama and doom" → correctly
+    linked 3 image_caption chunks back to their real `images` rows;
+    fetched one via `GET /images/{blob_path}` and visually confirmed it's
+    the exact real "LLaMA C++ / Can it run DOOM LLaMA?" graphic.
+  - Confirmed `queries`/`citations`/`retrieval_iterations` row counts in
+    Postgres match the test queries run (6/16/6).
+  - Reasoning-trace display is plumbed (`supports_thinking`, `think`
+    param, `reasoning_trace` column) but not yet demonstrable with real
+    content — no reasoning-capable model is pulled yet; user will pull
+    one later.
+- Milestone 5 checkpoint substantially met (citations correct, ReAct
+  reformulation confirmed live, images appear when relevant); reasoning
+  trace display pending a real reasoning model being pulled. Not yet
+  started: Milestone 6 (document preview and highlighting).
