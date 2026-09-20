@@ -10,6 +10,7 @@ import {
 import type { DocumentStatus } from "../api/types";
 import { formatBytes, splitPath } from "../utils";
 import ChunkViewerModal from "./ChunkViewerModal";
+import DocumentPreviewModal from "./DocumentPreviewModal";
 
 const statusStyles: Record<DocumentStatus, string> = {
   active: "bg-green-100 text-green-700",
@@ -38,6 +39,11 @@ export default function DocumentStatusList() {
   const [viewingChunksFor, setViewingChunksFor] = useState<{ id: string; sourcePath: string } | null>(
     null
   );
+  const [previewingDoc, setPreviewingDoc] = useState<{
+    id: string;
+    sourcePath: string;
+    fileType: string;
+  } | null>(null);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<DocumentStatus | "all">("all");
   const [expandedCols, setExpandedCols] = useState<{ folder: boolean; file: boolean }>({
@@ -232,14 +238,28 @@ export default function DocumentStatusList() {
                         {(doc.status === "active" ||
                           doc.status === "disabled" ||
                           doc.status === "missing") && (
-                          <button
-                            className={`${actionButtonBase} border-blue-300 text-blue-700 hover:bg-blue-50`}
-                            onClick={() =>
-                              setViewingChunksFor({ id: doc.id, sourcePath: doc.source_path })
-                            }
-                          >
-                            View chunks
-                          </button>
+                          <>
+                            <button
+                              className={`${actionButtonBase} border-blue-300 text-blue-700 hover:bg-blue-50`}
+                              onClick={() =>
+                                setViewingChunksFor({ id: doc.id, sourcePath: doc.source_path })
+                              }
+                            >
+                              View chunks
+                            </button>
+                            <button
+                              className={`${actionButtonBase} border-indigo-300 text-indigo-700 hover:bg-indigo-50`}
+                              onClick={() =>
+                                setPreviewingDoc({
+                                  id: doc.id,
+                                  sourcePath: doc.source_path,
+                                  fileType: doc.file_type,
+                                })
+                              }
+                            >
+                              Open
+                            </button>
+                          </>
                         )}
                         {doc.status === "active" && (
                           <button
@@ -308,6 +328,15 @@ export default function DocumentStatusList() {
           documentId={viewingChunksFor.id}
           sourcePath={viewingChunksFor.sourcePath}
           onClose={() => setViewingChunksFor(null)}
+        />
+      )}
+
+      {previewingDoc && (
+        <DocumentPreviewModal
+          documentId={previewingDoc.id}
+          sourcePath={previewingDoc.sourcePath}
+          fileType={previewingDoc.fileType}
+          onClose={() => setPreviewingDoc(null)}
         />
       )}
     </section>

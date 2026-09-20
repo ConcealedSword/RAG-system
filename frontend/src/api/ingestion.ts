@@ -1,4 +1,4 @@
-import { apiFetch } from "./client";
+import { API_BASE_URL, apiFetch } from "./client";
 import type {
   ApproveDecision,
   ApproveResponse,
@@ -6,6 +6,7 @@ import type {
   ChunksPage,
   DeletedFileDecision,
   DocumentRecord,
+  HighlightRegion,
   RegisteredPath,
   ScanResult,
 } from "./types";
@@ -73,4 +74,22 @@ export function listDocumentChunks(
 export function browsePath(path?: string): Promise<BrowseResult> {
   const query = path ? `?path=${encodeURIComponent(path)}` : "";
   return apiFetch(`/ingestion/browse${query}`);
+}
+
+export function documentPreviewUrl(id: string): string {
+  return `${API_BASE_URL}/ingestion/documents/${id}/preview`;
+}
+
+export function documentRawUrl(id: string): string {
+  return `${API_BASE_URL}/ingestion/documents/${id}/raw`;
+}
+
+export function getHighlightRegion(
+  documentId: string,
+  target: { chunkId?: string; imageId?: string }
+): Promise<HighlightRegion> {
+  const params = new URLSearchParams();
+  if (target.chunkId) params.set("chunk_id", target.chunkId);
+  if (target.imageId) params.set("image_id", target.imageId);
+  return apiFetch(`/ingestion/documents/${documentId}/highlight?${params.toString()}`);
 }
