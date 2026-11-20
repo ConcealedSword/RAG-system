@@ -7,6 +7,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
 from ..db import get_connection
+from ..event_log import log_system_event
 from ..ingestion_scan import SUPPORTED_EXTENSIONS, container_path_to_host, run_scan
 from ..path_utils import DRIVE_MOUNT_SOURCE, DRIVE_MOUNT_TARGET, PathOutsideMountError, host_to_container_path
 from ..blob_store import delete_images
@@ -70,12 +71,15 @@ def register_path(body: RegisterPathRequest):
                 (host_path,),
             )
             row = cur.fetchone()
+            newly_registered = row is not None
             if row is None:
                 cur.execute(
                     "SELECT id, host_path, created_at FROM registered_paths WHERE host_path = %s",
                     (host_path,),
                 )
                 row = cur.fetchone()
+    if newly_registered:
+        log_system_event("other", "api", {"action": "path_registered", "host_path": host_path})
     return row
 
 
@@ -135,10 +139,11 @@ def list_paths():
 def remove_path(path_id: str):
     with get_connection() as conn:
         with conn.cursor() as cur:
-            cur.execute("DELETE FROM registered_paths WHERE id = %s RETURNING id", (path_id,))
+            cur.execute("DELETE FROM registered_paths WHERE id = %s RETURNING id, host_path", (path_id,))
             row = cur.fetchone()
     if row is None:
         raise HTTPException(status_code=404, detail="Registered path not found")
+    log_system_event("other", "api", {"action": "path_removed", "host_path": row["host_path"]})
     return {"deleted": True}
 
 

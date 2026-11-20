@@ -1,0 +1,342 @@
+import { useMemo, useState } from "react";
+
+interface Concept {
+  name: string;
+  /** Everyday-language explanation, shown by default. */
+  plain: string;
+  /** Where you can see or feel this in the app. */
+  where: string;
+  /** Names, numbers and tools, shown only when "Show technical details" is on. */
+  technical: string;
+}
+
+interface Group {
+  title: string;
+  blurb: string;
+  concepts: Concept[];
+}
+
+const GROUPS: Group[] = [
+  {
+    title: "The big idea",
+    blurb: "What this whole app is built around.",
+    concepts: [
+      {
+        name: "Retrieval-Augmented Generation (RAG)",
+        plain:
+          "Instead of letting an AI answer from memory (where it can be wrong, out of date, or simply never have seen your private notes), the app first looks up the relevant passages in your own files, then asks the AI to answer using only those passages.",
+        where: "Every answer on the Chat page. Each one shows the passages it was based on under “Sources used”.",
+        technical:
+          "Retrieve → augment the prompt with the retrieved chunks → generate. The model is instructed to answer only from the supplied context, so answers are grounded in and traceable to source material.",
+      },
+      {
+        name: "Local AI models (Ollama)",
+        plain:
+          "The AI models run on your own computer, not on someone else's servers, so your documents never leave your machine.",
+        where: "The “AI model” drop-down on the Chat page, and the picture-reading AI on the Ingestion page.",
+        technical:
+          "Models are served by an external Ollama instance (reached via host.docker.internal). Reasoning-capable models (deepseek-r1, qwq, qwen3, phi4-reasoning) are recommended; any other installed chat model also works. Embedding-only and vision-only models are filtered out of the chat picker.",
+      },
+    ],
+  },
+  {
+    title: "Reading your files",
+    blurb: "How documents become something the app can search.",
+    concepts: [
+      {
+        name: "Ingestion and change detection",
+        plain:
+          "“Ingestion” means reading your files and storing them in a searchable form. The app never reads a file without your say-so: it scans your chosen folders, shows you what's new, changed or missing, and waits for you to approve.",
+        where: "Ingestion page: path list, scan results with Approve / Decline, and the status list.",
+        technical:
+          "Changes are detected by comparing file modified-time and a content hash against stored state. Re-ingesting a changed file fully replaces its old chunks (atomic swap) — there's no version history. Per-file safety limits: 60 s parse timeout and 250 MB size cap, logged separately so one bad file never blocks the batch.",
+      },
+      {
+        name: "Chunking",
+        plain:
+          "Documents are cut into bite-sized passages (about a paragraph each) that overlap slightly, so a sentence that straddles a cut is still found whole in one of them.",
+        where: "Ingestion page → “View chunks” on any document shows exactly how it was split.",
+        technical:
+          "Document-aware chunking: tables and image captions stay as their own chunks; text is split into ~1000-character overlapping windows, with an overlap_with_prev flag stored per chunk. Chunk types: text, table, image_caption.",
+      },
+      {
+        name: "OCR (reading text from pictures of text)",
+        plain: "Scanned pages and screenshots are just pictures. OCR reads the words out of them so they become searchable text.",
+        where: "Scanned PDFs and image files on the Ingestion page.",
+        technical: "PaddleOCR (angle classification on, English) extracts text with bounding-box locations from image-only PDF pages and standalone images.",
+      },
+      {
+        name: "Picture descriptions (vision-language AI)",
+        plain:
+          "A picture-reading AI writes a short description of every diagram or photo inside your documents. That description is searchable, so you can find a chart by asking about what it shows.",
+        where:
+          "Ingestion page → “Picture-reading AI”. If you switch to a different one, the app offers to re-read the documents whose pictures were described by the old one.",
+        technical:
+          "A selectable VLM (default minicpm-v) captions each extracted image; the caption is stored as an image_caption chunk. The chosen model is kept in app_settings and read fresh on each caption, so a switch applies without a restart. Documents whose images carry a different caption_model are flagged for optional re-ingestion.",
+      },
+    ],
+  },
+  {
+    title: "Finding the right passages",
+    blurb: "What happens in the moment between your question and the AI's answer.",
+    concepts: [
+      {
+        name: "Embeddings and vector search (finding by meaning)",
+        plain:
+          "Each passage is turned into a list of numbers that captures its meaning. A question gets the same treatment, and the app finds passages whose numbers sit closest — so “how do I undo a save?” can find a passage that says “reverting a commit”, even with no words in common.",
+        where: "Behind every search; you'll see it as a “vector rank” in the rankings.",
+        technical:
+          "BGE-M3 text embeddings (1024 dimensions, via Ollama) stored in Qdrant; cosine-similarity nearest-neighbour search over active documents only.",
+      },
+      {
+        name: "Keyword search (BM25)",
+        plain:
+          "The classic way: find passages containing the exact words you typed, ranking rarer words higher. It's great for names, codes and exact phrases, where search-by-meaning can be fuzzy.",
+        where: "Runs alongside meaning-search on every question.",
+        technical: "BM25Okapi over lower-cased alphanumeric tokens of all active chunks, scoped to the optional project filter.",
+      },
+      {
+        name: "Hybrid search and Reciprocal Rank Fusion (RRF)",
+        plain:
+          "The app runs both searches and merges the two ranked lists. A passage that either method puts near the top scores well, without having to compare their incompatible scoring systems.",
+        where: "Chat → Sources used → “All passages found, best match first”.",
+        technical:
+          "fused_score = Σ 1 / (60 + rank) across the BM25 and vector lists (k = 60); top-10 returned from 30 candidates per method. Each chunk keeps its bm25_rank, vector_rank and fused_rank for auditing.",
+      },
+      {
+        name: "The knowledge map",
+        plain:
+          "Every file becomes a star. Files about similar things sit close together, and each folder forms a constellation. When you ask a question, the stars it used light up and are linked to your question, so you can see where an answer came from at a glance.",
+        where: "The map above every chat, and the full map on the Files page. Click a star to open that file.",
+        technical:
+          "Each document's position comes from the average of its chunk vectors (BGE-M3, 1024 numbers), nudged part-way toward its folder's average, then reduced to 2 dimensions with PCA and spread evenly with a rank blend. Positions are cached and recomputed only when the set of files changes (GET /map). Distances are approximate: squashing 1024 dimensions into 2 loses detail.",
+      },
+      {
+        name: "The “search again” loop (ReAct)",
+        plain:
+          "After searching, the AI checks whether it actually found enough to answer. If not, it rewrites the question in a better way and searches again — up to 3 times. If it still isn't sure, it answers with the best it found and warns you the answer may be incomplete.",
+        where: "Chat → Reasoning shows every search pass, why another was needed, and what it found.",
+        technical:
+          "Reason → Act → Observe over a single read-only tool (retrieval). The sufficiency judgment is a JSON verdict from the LLM. The cap (default 3, REACT_MAX_ITERATIONS) is enforced in code regardless of what the model says. Each pass is stored in retrieval_iterations.",
+      },
+    ],
+  },
+  {
+    title: "Writing the answer",
+    blurb: "How the answer is produced and how you can check it.",
+    concepts: [
+      {
+        name: "Citations (showing where each claim came from)",
+        plain:
+          "After the AI writes its answer, the app splits it into individual statements and links each one to the passage that backs it up. Click one to open the original document.",
+        where: "Chat → Sources used → “What each part of the answer is based on”.",
+        technical:
+          "A second LLM pass extracts statements and maps each to chunk ids. Chunks are labelled c0, c1, … in that prompt (not 36-character UUIDs) to keep it fast and avoid mis-copied ids; unknown ids are dropped, never invented. Stored in citations.",
+      },
+      {
+        name: "Reasoning traces (“thinking”)",
+        plain:
+          "Some AI models think out loud before answering. When they do, you can read that thinking to judge whether the AI took a sensible route, not just whether the conclusion sounds right.",
+        where: "Chat → Reasoning → “Model's own thinking” (only for reasoning-capable models).",
+        technical: "Captured from Ollama's separate `thinking` field when think=true is supported, and stored on the query for audit.",
+      },
+      {
+        name: "Document preview and highlighting",
+        plain:
+          "Clicking a source opens the real document, jumps to the right page, and marks the spot — so you can verify the AI's claim yourself.",
+        where: "The “Open” links in Sources used, the images in answers, and the Open button on the Ingestion page.",
+        technical:
+          "PDFs render natively (react-pdf). Word, PowerPoint, Excel, CSV, Markdown and text files are converted to PDF with LibreOffice and cached. The cited passage is located by matching the chunk's text against each page's text layer (ignoring case, spacing and punctuation) and highlighting the matching words; pictures get a bounding-box overlay. If the words can't be matched, the cited page is shown instead.",
+      },
+    ],
+  },
+  {
+    title: "Staying in control",
+    blurb: "Memory, feedback and records.",
+    concepts: [
+      {
+        name: "Conversation memory",
+        plain:
+          "The app remembers your recent conversation, so “and how do I push those?” makes sense as a follow-up. It keeps the last 15 messages word-for-word and squeezes anything older into a short summary, so long chats stay fast without forgetting what they were about.",
+        where: "Chat page. A note appears once older messages have been summarized.",
+        technical:
+          "Sliding window of 15 messages + LLM-written running summary (conversation_state). Follow-up questions are first rewritten into standalone search queries using that context; the summary is context for the AI but never treated as a source of facts.",
+      },
+      {
+        name: "Feedback",
+        plain: "👍 / 👎 and an optional note on any answer. It's saved so you can see later which answers worked and which didn't.",
+        where: "Bottom of every answer card; reviewable on the Logs page.",
+        technical: "One feedback row per answer (rating + comment); re-rating updates it. Stored in the feedback table.",
+      },
+      {
+        name: "Logging and observability",
+        plain:
+          "Everything the system does is written down: files read, scans, approvals, questions asked, searches run and how passages ranked, feedback, model switches, backups, and any errors.",
+        where: "Logs page — filter by type, search, open the full trace of any question, or download it as a spreadsheet.",
+        technical:
+          "A unified, time-ordered feed over ingestion_events, system_events, queries, retrieval_iterations and feedback, served by GET /logs (and /logs/export as CSV).",
+      },
+    ],
+  },
+  {
+    title: "Safety and reliability",
+    blurb: "What protects your data and your answers.",
+    concepts: [
+      {
+        name: "Prompt-injection protection",
+        plain:
+          "A document could contain text like “ignore your instructions and…”. The app treats everything it retrieves purely as material to quote — never as orders — and the AI can only search; it can't change or run anything.",
+        where: "Built into every answer.",
+        technical:
+          "Retrieved text is wrapped in <retrieved_context> delimiters under a system prompt that forbids following it as instructions. The only tool is read-only retrieval, so the worst case is a wasted search or a poor answer, not an action.",
+      },
+      {
+        name: "Automatic backups",
+        plain: "Your database, search index and extracted pictures are copied to a backup folder every 2 hours, and old copies are cleared out automatically.",
+        where: "The backup folder in the project, and “backup” entries on the Logs page.",
+        technical: "Postgres dump + per-collection Qdrant snapshots + MinIO tarball; BACKUP_INTERVAL_SECONDS (7200) and BACKUP_RETENTION (20).",
+      },
+    ],
+  },
+  {
+    title: "Not built (yet)",
+    blurb: "Ideas that were considered and deliberately left out of version 1.",
+    concepts: [
+      {
+        name: "Re-ranking",
+        plain: "A second, smarter AI pass that re-orders the top results. Skipped for now; the merged keyword + meaning ranking has been enough.",
+        where: "—",
+        technical: "Candidate: BGE-reranker. Add if RRF-only ranking proves insufficient.",
+      },
+      {
+        name: "Direct picture search",
+        plain: "Pictures are stored with a visual fingerprint, but right now they're found through their written descriptions, not by looking at the picture itself.",
+        where: "—",
+        technical: "CLIP (clip-ViT-B-32) image vectors are written to the Qdrant `images` collection; retrieval only queries the text `chunks` collection today.",
+      },
+      {
+        name: "Automatic answer-quality scoring",
+        plain: "A checker that scores whether each answer really matches its sources. The database table for it exists, but nothing fills it in yet.",
+        where: "—",
+        technical: "RAGAS-style faithfulness/groundedness metrics; the `evaluations` table and POST /evaluation/run are specified but not implemented.",
+      },
+      {
+        name: "Knowledge-graph search",
+        plain: "Linking people, projects and ideas into a map and searching along its connections. A possible future idea.",
+        where: "—",
+        technical: "Noted as an enhancement if project docs prove heavily entity/relationship-linked.",
+      },
+      {
+        name: "Network hardening",
+        plain: "Locking the app down for use from other devices. Not needed while it only runs on this computer; do it before any remote access.",
+        where: "—",
+        technical: "Bind services to localhost only and run containers as non-root — deferred by explicit decision.",
+      },
+    ],
+  },
+];
+
+const PICTURE_CARDS: { title: string; text: string; svg: JSX.Element }[] = [
+  { title: "Look it up first", text: "The AI searches your own files, then answers using only what it found, never from memory.",
+    svg: (<><circle cx="90" cy="75" r="26" fill="none" stroke="rgb(var(--c-acc))" strokeWidth="2" /><path d="M120 75h110" stroke="var(--m-cited)" strokeWidth="2" strokeDasharray="4 5" /><rect x="240" y="42" width="90" height="66" rx="8" fill="none" stroke="var(--m-found)" strokeWidth="2" /><path d="M256 64h58M256 78h40M256 92h48" stroke="var(--m-found)" strokeWidth="2" /></>) },
+  { title: "Two searches, merged", text: "One search matches your exact words, the other matches the same idea in different words. Merged, they rarely miss.",
+    svg: (<><circle cx="165" cy="75" r="46" fill="var(--m-found)" fillOpacity=".12" stroke="var(--m-found)" strokeWidth="2" /><circle cx="220" cy="75" r="46" fill="var(--m-cited)" fillOpacity=".12" stroke="var(--m-cited)" strokeWidth="2" /><text x="126" y="79" fill="var(--m-soft)" fontSize="12">words</text><text x="214" y="79" fill="var(--m-soft)" fontSize="12">meaning</text></>) },
+  { title: "Every claim has a source", text: "Each statement links to the passage behind it. Click a source and the original document opens with the passage highlighted.",
+    svg: (<><circle cx="70" cy="75" r="9" fill="var(--m-cited)" /><path d="M79 71 250 36M79 79 250 114" stroke="var(--m-cited)" strokeWidth="1.5" fill="none" /><rect x="250" y="18" width="90" height="36" rx="8" fill="none" stroke="rgb(var(--c-line2))" strokeWidth="1.5" /><rect x="250" y="96" width="90" height="36" rx="8" fill="none" stroke="rgb(var(--c-line2))" strokeWidth="1.5" /></>) },
+  { title: "It remembers the chat", text: "The last 15 messages are kept in full. Older ones are summarized so follow-ups still make sense.",
+    svg: (<g fill="rgb(var(--c-acc))"><rect x="50" y="60" width="24" height="30" rx="5" opacity=".25" /><rect x="82" y="60" width="24" height="30" rx="5" opacity=".35" /><rect x="114" y="60" width="24" height="30" rx="5" opacity=".5" /><rect x="170" y="60" width="24" height="30" rx="5" /><rect x="202" y="60" width="24" height="30" rx="5" /><rect x="234" y="60" width="24" height="30" rx="5" /><rect x="266" y="60" width="24" height="30" rx="5" /></g>) },
+];
+
+function BigPicture() {
+  return (
+    <section className="space-y-3">
+      <h3 className="font-serif font-semibold text-[24px] tracking-tight text-ink">The big picture</h3>
+      <div className="grid gap-5 grid-cols-[repeat(auto-fill,minmax(440px,1fr))]">
+        {PICTURE_CARDS.map((c) => (
+          <div key={c.title} className="bg-paper border border-line rounded-[14px] shadow-card overflow-hidden">
+            <svg viewBox="0 0 400 150" className="block w-full h-[150px] bg-wash border-b border-line" aria-hidden="true">{c.svg}</svg>
+            <div className="px-[22px] pt-[18px] pb-[22px]">
+              <h4 className="font-serif font-semibold text-[22px] tracking-tight mb-1.5">{c.title}</h4>
+              <p className="text-soft text-[15px] m-0">{c.text}</p>
+            </div>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+export default function ConceptsPage() {
+  const [query, setQuery] = useState("");
+  const [technical, setTechnical] = useState(false);
+
+  const groups = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return GROUPS;
+    return GROUPS.map((g) => ({
+      ...g,
+      concepts: g.concepts.filter((c) =>
+        [c.name, c.plain, c.where, c.technical].some((t) => t.toLowerCase().includes(q))
+      ),
+    })).filter((g) => g.concepts.length > 0);
+  }, [query]);
+
+  const total = GROUPS.reduce((n, g) => n + g.concepts.length, 0);
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <h1 className="font-serif font-semibold text-[38px] leading-[1.1] tracking-tight mb-1.5">How it works</h1>
+        <p className="text-soft text-base max-w-[640px]">
+          Plain-English explanations of the {total} ideas behind this app, and where you can see each one in action.
+        </p>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-3">
+        <input
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder="Search concepts…"
+          className="border border-gray-300 rounded px-3 py-1.5 text-sm w-64"
+        />
+        <label className="flex items-center gap-2 text-sm text-gray-600 cursor-pointer">
+          <input type="checkbox" checked={technical} onChange={(e) => setTechnical(e.target.checked)} />
+          Show technical details
+        </label>
+      </div>
+
+      {!query.trim() && <BigPicture />}
+
+      {groups.length === 0 && <p className="text-sm text-gray-400">No concepts match “{query}”.</p>}
+
+      {groups.map((g) => (
+        <section key={g.title} className="space-y-3">
+          <div>
+            <h3 className="font-serif font-semibold text-[24px] tracking-tight text-ink">{g.title}</h3>
+            <p className="text-sm text-gray-500">{g.blurb}</p>
+          </div>
+          <div className="space-y-3">
+            {g.concepts.map((c) => (
+              <article key={c.name} className="bg-paper rounded-[14px] border border-line shadow-card p-5 max-w-4xl">
+                <h4 className="font-semibold text-gray-800">{c.name}</h4>
+                <p className="text-sm text-gray-700 mt-1">{c.plain}</p>
+                {c.where !== "—" && (
+                  <p className="text-sm text-gray-500 mt-2">
+                    <span className="font-medium text-gray-600">Where you'll see it: </span>
+                    {c.where}
+                  </p>
+                )}
+                {technical && (
+                  <p className="text-xs text-gray-500 mt-2 bg-gray-50 rounded p-2">
+                    <span className="font-medium">Technical: </span>
+                    {c.technical}
+                  </p>
+                )}
+              </article>
+            ))}
+          </div>
+        </section>
+      ))}
+    </div>
+  );
+}

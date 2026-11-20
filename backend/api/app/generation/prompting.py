@@ -26,7 +26,15 @@ def format_context(chunks: list[dict]) -> str:
     return "<retrieved_context>\n" + "\n\n".join(parts) + "\n</retrieved_context>"
 
 
-def build_answer_messages(query: str, chunks: list[dict]) -> list[dict]:
+def build_answer_messages(
+    query: str,
+    chunks: list[dict],
+    history: list[dict] | None = None,
+    summary: str | None = None,
+) -> list[dict]:
+    """`history` (recent turns) and `summary` (older turns, condensed) give
+    conversational context only; the answer must still come from the
+    retrieved context, never from earlier answers."""
     context_block = format_context(chunks)
     user_content = (
         f"{context_block}\n\n"
@@ -36,10 +44,17 @@ def build_answer_messages(query: str, chunks: list[dict]) -> list[dict]:
         "'context' in your answer — write as if you simply know the "
         "information. Citations will be attached separately."
     )
-    return [
-        {"role": "system", "content": SYSTEM_PROMPT},
-        {"role": "user", "content": user_content},
-    ]
+    system = SYSTEM_PROMPT
+    if summary:
+        system += (
+            "\n\nEarlier parts of this conversation, summarized (for "
+            "conversational context only, not a source of facts):\n"
+            f"<conversation_summary>\n{summary}\n</conversation_summary>"
+        )
+    messages = [{"role": "system", "content": system}]
+    messages.extend(history or [])
+    messages.append({"role": "user", "content": user_content})
+    return messages
 
 
 SUFFICIENCY_SYSTEM_PROMPT = """You are judging whether retrieved context is sufficient to answer a \
@@ -66,19 +81,32 @@ def build_sufficiency_messages(query: str, chunks: list[dict]) -> list[dict]:
     ]
 
 
-CLAIM_EXTRACTION_SYSTEM_PROMPT = """You extract individual factual claims (statements) from an answer and map \
-each one to the specific retrieved chunk id(s) that support it, as part \
-of a citation system. Respond with ONLY a JSON object, no other text:
-{"citations": [{"statement": "...", "chunk_ids": ["..."]}]}
+CLAIM_EXTRACTION_SYSTEM_PROMPT = """You extract the main factual claims (statements) from an answer and map each one to the retrieved chunk(s) that support it, as part of a citation system. Respond with ONLY a JSON object, no other text:
+{"citations": [{"statement": "...", "chunk_ids": ["c0"]}]}
 
-Split the answer into its distinct factual statements. For each one, list \
-the chunk id(s) (from the ids shown in the retrieved context) that \
-actually support it. If a statement isn't grounded in any retrieved \
-chunk, use an empty chunk_ids list for it — do not invent a chunk id."""
+Rules:
+- Return at most 8 statements, each a short sentence copied or lightly condensed from the answer.
+- chunk_ids must be the short ids shown in the retrieved context (like "c0", "c3"); list at most 2 per statement, the best supporting ones.
+- If a statement isn't grounded in any retrieved chunk, use an empty chunk_ids list — do not invent an id."""
+
+
+def short_chunk_id(index: int) -> str:
+    return f"c{index}"
+
+
+def format_context_short_ids(chunks: list[dict]) -> str:
+    """Like format_context, but labels chunks c0, c1, ... so the model has
+    to write 2-3 characters per citation instead of a 36-character UUID
+    (faster, and far less likely to be mis-copied)."""
+    parts = [
+        f'<chunk id="{short_chunk_id(i)}">\n{chunk["chunk_text"]}\n</chunk>'
+        for i, chunk in enumerate(chunks)
+    ]
+    return "<retrieved_context>\n" + "\n\n".join(parts) + "\n</retrieved_context>"
 
 
 def build_claim_extraction_messages(answer_text: str, chunks: list[dict]) -> list[dict]:
-    context_block = format_context(chunks)
+    context_block = format_context_short_ids(chunks)
     user_content = (
         f"{context_block}\n\n"
         f"Answer to extract claims from:\n{answer_text}\n\n"

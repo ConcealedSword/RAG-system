@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sample A — Atlas</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#0a0e19;--s1:#0f1424;--s2:#151b30;--s3:#1b2340;--line:#222b48;--line2:#2c3760;--ink:#e8ecf8;--soft:#8c97ba;--dim:#5d6890;--acc:#7c8cff;--accs:rgba(124,140,255,.14);--cited:#ffb454;--found:#6ea8ff;--ok:#4ade9c;--warn:#ffb454;--bad:#ff7a8a;
+ --m-cited:#ffb454;--m-found:#6ea8ff;--m-idle:#7f8ab3;--m-soft:#7d88b0;--m-ink:#e8ecf8;--m-halo:#0f1424;--m-hull:rgba(124,140,255,.05);--m-hull-line:rgba(124,140,255,.28);--m-edge-cited:#ffb454;--m-edge-found:#6ea8ff;--m-pending:#ff8fb0;--m-query:#7fe9ff;--m-tip-bg:#161d36;--m-tip-line:#2c3760;--m-font:Inter,system-ui,sans-serif;
+ --sh:0 1px 0 rgba(255,255,255,.03) inset,0 20px 40px -24px rgba(0,0,0,.6)}
+[data-theme=light]{--bg:#edf0f7;--s1:#ffffff;--s2:#f5f7fc;--s3:#eaeef8;--line:#dfe4f1;--line2:#c9d1e6;--ink:#141a30;--soft:#5d6890;--dim:#8d97b8;--acc:#4f5fe8;--accs:rgba(79,95,232,.1);--cited:#d9780a;--found:#2563eb;--ok:#0f9d63;--warn:#d9780a;--bad:#d6334a;
+ --m-cited:#e08400;--m-found:#2f6df0;--m-idle:#8a95b8;--m-soft:#68739a;--m-ink:#141a30;--m-halo:#ffffff;--m-hull:rgba(79,95,232,.05);--m-hull-line:rgba(79,95,232,.3);--m-edge-cited:#e08400;--m-edge-found:#2f6df0;--m-pending:#d6457c;--m-query:#0a8fb8;--m-tip-bg:#fff;--m-tip-line:#d4dbed;
+ --sh:0 1px 2px rgba(20,26,48,.05),0 18px 34px -22px rgba(40,56,120,.35)}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font:14px/1.5 Inter,system-ui,"Segoe UI",sans-serif;-webkit-font-smoothing:antialiased;overflow:hidden}
+.mono{font-family:"JetBrains Mono",Consolas,monospace}
+.hide{display:none!important}
+.ic{width:18px;height:18px;flex:none}
+button{font:inherit;color:inherit;cursor:pointer}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px;border-radius:6px}
+.app{display:grid;grid-template-columns:64px 1fr;height:100vh}
+/* rail */
+.rail{background:var(--s1);border-right:1px solid var(--line);display:flex;flex-direction:column;align-items:center;padding:14px 0;gap:4px}
+.logo{width:34px;height:34px;border-radius:10px;background:linear-gradient(145deg,var(--acc),#b27cff);display:grid;place-items:center;margin-bottom:16px;box-shadow:0 6px 16px -6px var(--acc)}
+.logo i{width:14px;height:14px;border:2px solid #fff;border-radius:50%;display:block;position:relative}
+.logo i:after{content:"";position:absolute;width:4px;height:4px;background:#fff;border-radius:50%;right:-5px;top:-4px}
+.rail a,.rail button.tb{position:relative;width:40px;height:40px;border-radius:10px;display:grid;place-items:center;color:var(--soft);background:none;border:0;transition:.15s}
+.rail a:hover,.rail button.tb:hover{background:var(--s3);color:var(--ink)}
+.rail a.on{background:var(--accs);color:var(--acc)}
+.rail a.on:before{content:"";position:absolute;left:-12px;top:10px;bottom:10px;width:3px;border-radius:0 3px 3px 0;background:var(--acc)}
+.rail a span{position:absolute;left:52px;background:var(--s3);border:1px solid var(--line2);color:var(--ink);padding:3px 9px;border-radius:7px;font-size:12px;font-weight:500;white-space:nowrap;opacity:0;pointer-events:none;transition:.12s;z-index:30}
+.rail a:hover span{opacity:1}
+.rail .sp{flex:1}
+.avatar{width:30px;height:30px;border-radius:50%;background:var(--s3);border:1px solid var(--line2);display:grid;place-items:center;font-size:12px;font-weight:600;color:var(--soft);margin-top:6px}
+/* main */
+.main{display:grid;grid-template-rows:52px 1fr 28px;min-width:0;min-height:0}
+.top{display:flex;align-items:center;gap:12px;padding:0 20px;border-bottom:1px solid var(--line)}
+.crumb{color:var(--soft);display:flex;gap:8px;align-items:center;font-size:13px;min-width:0}
+.crumb b{color:var(--ink);font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.top .sp{flex:1}
+.chip{display:inline-flex;align-items:center;gap:7px;height:28px;padding:0 10px;border-radius:8px;border:1px solid var(--line);background:var(--s1);color:var(--soft);font-size:12.5px;font-weight:500}
+.chip i{width:7px;height:7px;border-radius:50%;background:var(--ok);box-shadow:0 0 8px var(--ok)}
+kbd{font:500 11px "JetBrains Mono",monospace;border:1px solid var(--line2);border-bottom-width:2px;border-radius:5px;padding:0 5px;color:var(--soft);background:var(--s2)}
+.views{min-height:0;position:relative}
+.view{position:absolute;inset:0}
+/* chat */
+.chat{display:grid;grid-template-columns:minmax(0,1fr) 430px;gap:16px;padding:16px}
+.card{background:var(--s1);border:1px solid var(--line);border-radius:14px;box-shadow:var(--sh);min-height:0;position:relative;overflow:hidden}
+.mapcard{background:radial-gradient(120% 100% at 30% 20%,var(--s2),var(--s1) 70%)}
+.mapcard .dots{position:absolute;inset:0;background-image:radial-gradient(var(--line) 1px,transparent 1.2px);background-size:22px 22px;opacity:.7;pointer-events:none}
+.mapcard svg.sm{position:absolute;inset:0}
+.tool{position:absolute;display:flex;gap:6px;z-index:3}
+.tool.tl{left:14px;top:14px}.tool.tr{right:14px;top:14px}.tool.bl{left:14px;bottom:14px}.tool.br{right:14px;bottom:14px}
+.seg{display:flex;background:var(--s1);border:1px solid var(--line);border-radius:9px;padding:2px;box-shadow:var(--sh)}
+.seg button{border:0;background:none;height:28px;padding:0 10px;border-radius:7px;color:var(--soft);font-size:12.5px;font-weight:500;display:flex;align-items:center;gap:6px}
+.seg button:hover{color:var(--ink);background:var(--s3)}.seg button.on{background:var(--accs);color:var(--acc)}
+.seg.ib button{width:30px;padding:0;justify-content:center}
+.legend{display:flex;gap:14px;background:var(--s1);border:1px solid var(--line);border-radius:9px;padding:6px 12px;font-size:12px;color:var(--soft);box-shadow:var(--sh)}
+.legend i{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px}
+.hint{font-size:11.5px;color:var(--dim);background:var(--s1);border:1px solid var(--line);border-radius:9px;padding:6px 10px}
+/* inspector */
+.insp{display:flex;flex-direction:column}
+.ih{padding:16px 18px 0}
+.tag{display:inline-flex;align-items:center;gap:6px;font-size:11.5px;font-weight:600;border-radius:6px;padding:2px 8px;background:rgba(74,222,156,.12);color:var(--ok)}
+.tag:before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
+.meta{color:var(--dim);font-size:12px;margin-left:8px}
+.ih h1{font-size:19px;line-height:1.3;font-weight:600;margin:10px 0 12px;letter-spacing:-.01em}
+.tabs{display:flex;gap:2px;border-bottom:1px solid var(--line);padding:0 12px}
+.tabs button{background:none;border:0;padding:9px 12px;color:var(--soft);font-weight:500;font-size:13px;position:relative}
+.tabs button:hover{color:var(--ink)}
+.tabs button.on{color:var(--ink)}.tabs button.on:after{content:"";position:absolute;left:10px;right:10px;bottom:-1px;height:2px;background:var(--acc);border-radius:2px}
+.tabs em{font-style:normal;font-size:11px;background:var(--s3);color:var(--soft);border-radius:99px;padding:0 6px;margin-left:5px}
+.ib{flex:1;overflow:auto;padding:16px 18px}
+.ib p{margin:0 0 12px;font-size:14.5px;line-height:1.65}
+.ib code{font:500 12.5px "JetBrains Mono",monospace;background:var(--s3);color:var(--cited);padding:2px 7px;border-radius:6px}
+.cite{display:inline-grid;place-items:center;min-width:19px;height:19px;border-radius:6px;background:var(--accs);color:var(--acc);font-size:11px;font-weight:600;border:0;margin-left:3px;vertical-align:1px;transition:.12s}
+.cite:hover{background:var(--acc);color:#fff}
+.fig{display:flex;gap:12px;align-items:center;border:1px solid var(--line);border-radius:10px;padding:8px;margin-top:6px;background:var(--s2)}
+.fig svg{width:92px;border-radius:6px;flex:none}.fig b{font-size:12.5px;display:block}.fig span{font-size:12px;color:var(--soft);line-height:1.4;display:block}
+.h5{margin:18px 0 8px;font-size:11px;font-weight:600;letter-spacing:.1em;text-transform:uppercase;color:var(--dim)}.fu{display:flex;flex-direction:column;gap:6px}.fu button{text-align:left;border:1px solid var(--line);background:var(--s2);border-radius:10px;padding:9px 12px;color:var(--ink);font-size:13.5px}.fu button:hover{border-color:var(--line2);background:var(--s3)}.fu code{font-size:12px}
+.acts{display:flex;gap:6px;margin-top:14px;align-items:center;color:var(--dim);font-size:12.5px}
+.iconbtn{width:30px;height:30px;border-radius:8px;border:1px solid var(--line);background:var(--s1);display:grid;place-items:center;color:var(--soft);transition:.12s}
+.iconbtn:hover{color:var(--ink);background:var(--s3)}.iconbtn.on{color:var(--ok);border-color:var(--ok);background:rgba(74,222,156,.1)}
+.src{display:grid;grid-template-columns:24px 1fr auto;gap:10px;align-items:center;padding:10px;border:1px solid var(--line);border-radius:10px;margin-bottom:8px;background:var(--s2);cursor:pointer;transition:.12s}
+.src:hover,.src.hot{border-color:var(--line2);background:var(--s3)}
+.rk{width:24px;height:24px;border-radius:7px;background:var(--s3);display:grid;place-items:center;font:500 11.5px "JetBrains Mono",monospace;color:var(--soft)}
+.src.cited .rk{background:rgba(255,180,84,.16);color:var(--cited)}
+.src b{font-size:13px;font-weight:600;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.src small{color:var(--soft);font-size:12px}
+.bar{width:64px;height:5px;border-radius:3px;background:var(--s3);overflow:hidden;margin-left:auto}.bar i{display:block;height:100%;background:linear-gradient(90deg,var(--found),var(--acc))}
+.src.cited .bar i{background:linear-gradient(90deg,#ffb454,#ff8a54)}
+.sc{font:500 11px "JetBrains Mono",monospace;color:var(--dim);text-align:right;margin-top:3px}
+.steps{position:relative;padding-left:26px}
+.steps:before{content:"";position:absolute;left:8px;top:8px;bottom:8px;width:1px;background:var(--line2)}
+.stp{position:relative;margin-bottom:18px}
+.stp:before{content:"";position:absolute;left:-23px;top:3px;width:11px;height:11px;border-radius:50%;background:var(--s1);border:2px solid var(--acc)}
+.stp:last-child:before{background:var(--ok);border-color:var(--ok)}
+.stp b{display:block;font-size:13.5px}.stp span{color:var(--soft);font-size:12.5px}.stp em{float:right;font:500 11px "JetBrains Mono",monospace;color:var(--dim);font-style:normal}
+.comp{border-top:1px solid var(--line);padding:12px;display:flex;gap:8px;align-items:center}
+.comp input{flex:1;min-width:0;height:40px;background:var(--s2);border:1px solid var(--line);border-radius:10px;padding:0 14px;color:var(--ink);font:inherit;outline:0}
+.comp input:focus{border-color:var(--acc);box-shadow:0 0 0 3px var(--accs)}
+.comp input::placeholder{color:var(--dim)}
+.go{height:40px;width:40px;border-radius:10px;border:0;background:var(--acc);color:#fff;display:grid;place-items:center}
+.go:hover{filter:brightness(1.1)}
+/* status */
+.status{display:flex;align-items:center;gap:18px;padding:0 16px;border-top:1px solid var(--line);font-size:12px;color:var(--soft);background:var(--s1)}
+.status span{display:flex;gap:6px;align-items:center}.status i{width:6px;height:6px;border-radius:50%;background:var(--ok)}.status .sp{flex:1}
+.status a{color:var(--dim);text-decoration:none}
+/* pages */
+.page{padding:26px 28px;overflow:auto}
+.ph{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;margin-bottom:18px;flex-wrap:wrap}
+.ph h1{margin:0;font-size:22px;letter-spacing:-.015em}.ph p{margin:3px 0 0;color:var(--soft)}
+.btn{height:34px;padding:0 14px;border-radius:9px;border:1px solid var(--line2);background:var(--s1);display:inline-flex;gap:7px;align-items:center;font-weight:500;font-size:13px}
+.btn:hover{background:var(--s3)}.btn.p{background:var(--acc);border-color:var(--acc);color:#fff}
+.libgrid{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(360px,.85fr);gap:16px;height:calc(100% - 70px);min-height:480px}
+.lmap{min-height:420px}
+.side{overflow:auto;padding:16px}
+.callout{display:flex;gap:12px;align-items:center;border:1px solid rgba(255,143,176,.4);background:rgba(255,143,176,.08);border-radius:10px;padding:12px 14px;margin-bottom:14px}
+.callout b{display:block;font-size:13.5px}.callout span{color:var(--soft);font-size:12.5px}.callout .btn{margin-left:auto;white-space:nowrap}
+.grp{font-size:11px;font-weight:600;letter-spacing:.12em;text-transform:uppercase;color:var(--dim);margin:14px 0 6px;display:flex;justify-content:space-between}
+.row{display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:8px;cursor:pointer;font-size:13.5px}
+.row:hover,.row.sel{background:var(--s3)}.row .ic{color:var(--dim)}.row .n{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pill{font-size:11.5px;font-weight:600;padding:1px 8px;border-radius:99px;background:rgba(74,222,156,.12);color:var(--ok)}.pill.w{background:rgba(255,180,84,.14);color:var(--warn)}
+table{width:100%;border-collapse:collapse}
+th{font-size:11.5px;font-weight:600;color:var(--dim);text-align:left;padding:10px 16px;border-bottom:1px solid var(--line);letter-spacing:.04em;text-transform:uppercase}
+td{padding:11px 16px;border-bottom:1px solid var(--line);font-size:13.5px}
+tr:last-child td{border:0}tr:hover td{background:var(--s2)}
+.k{font-size:11.5px;font-weight:600;padding:1px 8px;border-radius:6px}
+.k.Question{background:rgba(110,168,255,.14);color:var(--found)}.k.Feedback{background:rgba(255,122,138,.14);color:var(--bad)}.k.System{background:rgba(140,151,186,.16);color:var(--soft)}.k.Files{background:rgba(255,180,84,.14);color:var(--cited)}
+.filters{display:flex;gap:6px;flex-wrap:wrap}
+.hgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:14px}
+.hc{padding:16px 18px}.hc h3{margin:0;font-size:14px;display:flex;justify-content:space-between;align-items:center}.hc p{margin:2px 0 14px;color:var(--soft);font-size:12.5px}
+.up{display:flex;gap:2px;height:26px;align-items:flex-end}.up i{flex:1;background:var(--ok);border-radius:2px;opacity:.85}
+.hc .f{display:flex;justify-content:space-between;color:var(--dim);font-size:11.5px;margin-top:8px}
+.cgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(380px,1fr));gap:16px;max-width:1100px}
+.cc svg{width:100%;height:130px;display:block;background:radial-gradient(100% 100% at 50% 0,var(--s2),var(--s1));border-bottom:1px solid var(--line)}
+.cc div{padding:16px 18px 18px}.cc h3{margin:0 0 4px;font-size:15px}.cc p{margin:0;color:var(--soft)}
+.back{position:fixed;left:72px;bottom:34px;z-index:40;font-size:11.5px;color:var(--dim);text-decoration:none}
+@media(max-width:1100px){.chat{grid-template-columns:1fr;overflow:auto}.mapcard{height:380px}.libgrid{grid-template-columns:1fr;height:auto}}
+</style></head>
+<body>
+<div class="app">
+<aside class="rail"><div class="logo"><i></i></div>
+ <a data-go="chat" href="#chat" aria-label="Ask"><svg class="ic"><use href="#i-chat"/></svg><span>Ask</span></a>
+ <a data-go="library" href="#library" aria-label="Files"><svg class="ic"><use href="#i-map"/></svg><span>Files</span></a>
+ <a data-go="logs" href="#logs" aria-label="Logs"><svg class="ic"><use href="#i-list"/></svg><span>Logs</span></a>
+ <a data-go="health" href="#health" aria-label="Health"><svg class="ic"><use href="#i-pulse"/></svg><span>Health</span></a>
+ <a data-go="concepts" href="#concepts" aria-label="Concepts"><svg class="ic"><use href="#i-book"/></svg><span>Concepts</span></a>
+ <div class="sp"></div><button class="tb" data-theme-toggle></button><div class="avatar">A</div></aside>
+<div class="main">
+ <header class="top"><div class="crumb"><span id="crumb1">Chats</span><span>/</span><b id="crumb2">How do I push my changes to GitHub?</b></div><div class="sp"></div>
+  <span class="chip"><i></i>qwen2.5</span><span class="chip" style="gap:8px">Search <kbd>Ctrl K</kbd></span></header>
+ <div class="views">
+
+ <section class="view chat" data-view="chat">
+  <div class="card mapcard"><div class="dots"></div><svg id="map" aria-label="Map of your documents"></svg>
+   <div class="tool tl"><div class="seg" id="seg"><button class="on" data-f="hulls"><svg class="ic"><use href="#i-layers"/></svg>Folders</button></div></div>
+   <div class="tool tr"><div class="seg ib"><button id="zin" aria-label="Zoom in"><svg class="ic"><use href="#i-plus"/></svg></button><button id="zout" aria-label="Zoom out"><svg class="ic"><use href="#i-minus"/></svg></button><button id="zrs" aria-label="Reset view"><svg class="ic"><use href="#i-reset"/></svg></button></div></div>
+   <div class="tool bl"><div class="legend"><span><i style="background:var(--cited)"></i>Used in answer</span><span><i style="background:var(--found)"></i>Looked at</span><span><i style="background:var(--m-idle)"></i>Other files</span><span><i style="background:var(--m-pending)"></i>Not read yet</span></div></div>
+   <div class="tool br"><span class="hint">Scroll to zoom · drag to pan · click a star</span></div></div>
+  <aside class="card insp">
+   <div class="ih"><span class="tag">Complete</span><span class="meta">1 search · 58 s · 10 passages from 5 files</span><h1>How do I push my changes to GitHub?</h1></div>
+   <div class="tabs" id="tabs"><button class="on" data-t="a">Answer</button><button data-t="s">Sources<em>5</em></button><button data-t="r">Reasoning</button></div>
+   <div class="ib" id="tab-a">
+    <p>Commit your changes, then run <code>git push</code> from inside your project folder.<button class="cite" data-doc="useful">1</button></p>
+    <p>On a new branch, use <code>git push -u origin branch-name</code> the first time so Git remembers where to send it.<button class="cite" data-doc="useful">1</button> If it’s rejected, run <code>git pull</code> first, resolve any conflicts, and push again.<button class="cite" data-doc="git">2</button></p>
+    <div class="fig"><svg viewBox="0 0 120 56"><rect width="120" height="56" fill="#0d1020"/><text x="60" y="33" fill="#fff" font-size="13" text-anchor="middle" font-family="Inter" font-weight="700">LLaMA C++</text></svg><div><b>banner.png</b><span>Shown because its description matched your question.</span></div></div>
+    <div class="h5">Follow-ups</div><div class="fu"><button>What does <code>git pull</code> do?</button><button>How do I undo my last commit?</button><button>Show the other Git commands in my notes</button></div>
+    <div class="acts"><span>Was this helpful?</span><button class="iconbtn" id="fup" aria-label="Helpful"><svg class="ic"><use href="#i-up"/></svg></button><button class="iconbtn" id="fdn" aria-label="Not helpful"><svg class="ic"><use href="#i-down"/></svg></button><span style="flex:1"></span><button class="iconbtn" aria-label="Copy answer"><svg class="ic"><use href="#i-copy"/></svg></button></div>
+   </div>
+   <div class="ib hide" id="tab-s"></div>
+   <div class="ib hide" id="tab-r"><div class="steps">
+    <div class="stp"><em>0.4 s</em><b>Understood your question</b><span>Rewritten as “push changes to GitHub using Git commands”.</span></div>
+    <div class="stp"><em>12.1 s</em><b>Searched your files</b><span>Exact-word and meaning search, merged. 10 passages from 5 files.</span></div>
+    <div class="stp"><em>2.2 s</em><b>Checked the context was enough</b><span>Judged sufficient — no second search needed.</span></div>
+    <div class="stp"><em>43.3 s</em><b>Wrote the answer and linked sources</b><span>Each statement tied to the passage behind it.</span></div></div></div>
+   <form class="comp" onsubmit="return false"><input placeholder="Ask a follow-up…" aria-label="Question"><button class="go" aria-label="Send"><svg class="ic"><use href="#i-send"/></svg></button></form>
+  </aside>
+ </section>
+
+ <section class="view page hide" data-view="library">
+  <div class="ph"><div><h1>Files</h1><p>Every file you’ve shared, grouped by folder. Position shows how similar their content is.</p></div><div style="display:flex;gap:8px"><button class="btn"><svg class="ic"><use href="#i-folder"/></svg>Add folder</button><button class="btn p"><svg class="ic"><use href="#i-reset"/></svg>Scan for changes</button></div></div>
+  <div class="libgrid"><div class="card mapcard lmap"><div class="dots"></div><svg id="lmap"></svg>
+    <div class="tool tr"><div class="seg ib"><button id="lzin" aria-label="Zoom in"><svg class="ic"><use href="#i-plus"/></svg></button><button id="lzout" aria-label="Zoom out"><svg class="ic"><use href="#i-minus"/></svg></button><button id="lzrs" aria-label="Reset"><svg class="ic"><use href="#i-reset"/></svg></button></div></div></div>
+   <div class="card side" id="side"></div></div>
+ </section>
+
+ <section class="view page hide" data-view="logs">
+  <div class="ph"><div><h1>Logs</h1><p>Everything the system has done, newest first.</p></div><div class="filters"><button class="btn">All</button><button class="btn">Questions</button><button class="btn">Files</button><button class="btn">System</button><button class="btn">Feedback</button></div></div>
+  <div class="card"><table><thead><tr><th style="width:110px">Time</th><th style="width:120px">Type</th><th>Detail</th><th style="width:110px">Note</th></tr></thead><tbody id="logrows"></tbody></table></div>
+ </section>
+
+ <section class="view page hide" data-view="health">
+  <div class="ph"><div><h1>Health</h1><p>All five services are running.</p></div><span class="chip"><i></i>All systems normal</span></div>
+  <div class="hgrid" id="hgrid"></div>
+ </section>
+
+ <section class="view page hide" data-view="concepts">
+  <div class="ph"><div><h1>How it works</h1><p>The four ideas behind your answers.</p></div></div>
+  <div class="cgrid" id="cgrid"></div>
+ </section>
+ </div>
+ <footer class="status"><span><i></i>7 services up</span><span class="mono">qwen2.5 · bge-m3 · minicpm-v</span><span class="sp"></span><span>358 files waiting for approval</span><a class="back" href="index.html" style="position:static">← All samples</a></footer>
+</div></div>
+<script src="shared.js"></script>
+<script>
+const S=Shared; S.sprite(); S.initTheme();
+/* ---- chat map ---- */
+const map=S.mount(document.getElementById('map'),{mode:'answer',hulls:true,labels:'smart',home:[50,50,820],onSelect:d=>{if(d){sel(d.id)}}});
+function sel(id){document.querySelectorAll('.src').forEach(e=>e.classList.toggle('hot',e.dataset.doc===id))}
+document.getElementById('zin').onclick=()=>map.zoomBy(1/1.3);document.getElementById('zout').onclick=()=>map.zoomBy(1.3);document.getElementById('zrs').onclick=()=>map.reset();
+document.getElementById('seg').onclick=e=>{const b=e.target.closest('button');if(!b)return;b.classList.toggle('on');map.hulls(b.classList.contains('on'))};
+document.querySelectorAll('.cite').forEach(c=>{c.onmouseenter=()=>map.highlight(c.dataset.doc,true);c.onmouseleave=()=>map.highlight(c.dataset.doc,false);c.onclick=()=>{map.select(c.dataset.doc);map.focus(c.dataset.doc)}});
+/* sources tab */
+const srcs=S.DOCS.filter(d=>d.rank).sort((a,b)=>a.rank-b.rank);
+document.getElementById('tab-s').innerHTML='<div style="color:var(--soft);font-size:12.5px;margin-bottom:10px">Ranked by relevance. Hover to find the star on the map.</div>'+srcs.map(d=>`<div class="src ${d.st}" data-doc="${d.id}"><span class="rk">${d.rank}</span><div style="min-width:0"><b>${d.name}</b><small>${d.folder} · page ${d.page}${d.st==='cited'?' · <span style="color:var(--cited)">cited</span>':''}</small></div><div><div class="bar"><i style="width:${d.score*100}%"></i></div><div class="sc">${d.score.toFixed(2)}</div></div></div>`).join('');
+document.querySelectorAll('.src').forEach(r=>{r.onmouseenter=()=>map.highlight(r.dataset.doc,true);r.onmouseleave=()=>map.highlight(r.dataset.doc,false);r.onclick=()=>{map.select(r.dataset.doc);map.focus(r.dataset.doc)}});
+document.getElementById('tabs').onclick=e=>{const b=e.target.closest('button');if(!b)return;document.querySelectorAll('#tabs button').forEach(x=>x.classList.toggle('on',x===b));['a','s','r'].forEach(k=>document.getElementById('tab-'+k).classList.toggle('hide',k!==b.dataset.t))};
+document.getElementById('fup').onclick=()=>{fup.classList.toggle('on')};document.getElementById('fdn').onclick=()=>{fdn.classList.toggle('on')};
+/* ---- library ---- */
+let lmap=null;
+function buildLib(){const side=document.getElementById('side');
+ const folders={};S.DOCS.forEach(d=>(folders[d.folder]=folders[d.folder]||[]).push(d));
+ side.innerHTML=`<div class="callout"><div><b>${S.PENDING.count} new files found</b><span>${S.PENDING.label} · not read yet</span></div><button class="btn p">Review</button></div>`+Object.entries(folders).map(([f,ds])=>`<div class="grp"><span>${f}</span><span>${ds.length}</span></div>`+ds.map(d=>`<div class="row" data-doc="${d.id}"><svg class="ic"><use href="#i-${d.type==='image'?'image':'layers'}"/></svg><span class="n">${d.name}</span><span class="pill ${d.warn?'w':''}">${d.warn?'Needs a look':'Active'}</span></div>`).join('')).join('');
+ side.querySelectorAll('.row').forEach(r=>{r.onmouseenter=()=>lmap.highlight(r.dataset.doc,true);r.onmouseleave=()=>lmap.highlight(r.dataset.doc,false);r.onclick=()=>{lmap.select(r.dataset.doc);lmap.focus(r.dataset.doc)}});
+ lmap=S.mount(document.getElementById('lmap'),{mode:'library',hulls:true,labels:'all',home:[20,40,900],onSelect:d=>{side.querySelectorAll('.row').forEach(r=>r.classList.toggle('sel',!!d&&r.dataset.doc===d.id));if(d){const r=side.querySelector(`[data-doc="${d.id}"]`);r&&r.scrollIntoView({block:'nearest'})}}});
+ lzin.onclick=()=>lmap.zoomBy(1/1.3);lzout.onclick=()=>lmap.zoomBy(1.3);lzrs.onclick=()=>lmap.reset()}
+/* ---- other pages ---- */
+document.getElementById('logrows').innerHTML=S.LOGS.map(l=>`<tr><td class="mono" style="color:var(--soft)">${l.t}</td><td><span class="k ${l.k}">${l.k}</span></td><td>${l.d}</td><td style="color:var(--soft)">${l.m||''}</td></tr>`).join('');
+document.getElementById('hgrid').innerHTML=S.HEALTH.map((h,i)=>`<div class="card hc"><h3>${h.n}<span class="pill">Running</span></h3><p>${h.d}</p><div class="up">${Array.from({length:36},(_,k)=>`<i style="height:${60+((k*37+i*13)%40)}%"></i>`).join('')}</div><div class="f"><span>36 checks · 100%</span><span class="mono">${h.v}</span></div></div>`).join('');
+const dia={rag:'<circle cx="80" cy="65" r="24" fill="none" stroke="var(--acc)" stroke-width="2"/><path d="M108 65h92" stroke="var(--cited)" stroke-width="2" stroke-dasharray="4 4"/><rect x="210" y="35" width="76" height="60" rx="8" fill="none" stroke="var(--found)" stroke-width="2"/><path d="M224 56h48M224 68h36M224 80h42" stroke="var(--found)" stroke-width="2"/>',
+ hybrid:'<circle cx="140" cy="65" r="42" fill="rgba(110,168,255,.15)" stroke="var(--found)" stroke-width="2"/><circle cx="188" cy="65" r="42" fill="rgba(255,180,84,.15)" stroke="var(--cited)" stroke-width="2"/><text x="108" y="69" fill="var(--soft)" font-size="11">words</text><text x="190" y="69" fill="var(--soft)" font-size="11">meaning</text>',
+ cite:'<circle cx="60" cy="65" r="8" fill="var(--cited)"/><path d="M68 62 220 30M68 68 220 100" stroke="var(--cited)" stroke-width="1.5" fill="none"/><rect x="220" y="14" width="80" height="32" rx="7" fill="none" stroke="var(--line2)"/><rect x="220" y="84" width="80" height="32" rx="7" fill="none" stroke="var(--line2)"/>',
+ memory:'<g fill="var(--acc)"><rect x="40" y="52" width="22" height="26" rx="5" opacity=".25"/><rect x="70" y="52" width="22" height="26" rx="5" opacity=".35"/><rect x="100" y="52" width="22" height="26" rx="5" opacity=".5"/><rect x="150" y="52" width="22" height="26" rx="5"/><rect x="180" y="52" width="22" height="26" rx="5"/><rect x="210" y="52" width="22" height="26" rx="5"/><rect x="240" y="52" width="22" height="26" rx="5"/></g>'};
+document.getElementById('cgrid').innerHTML=S.CONCEPTS.map(c=>`<div class="card cc"><svg viewBox="0 0 340 130">${dia[c.g]}</svg><div><h3>${c.t}</h3><p>${c.d}</p></div></div>`).join('');
+S.initNav(v=>{if(v==='library'&&!lmap)buildLib();if(v==='library'&&lmap)lmap.reset();
+ const t={chat:'How do I push my changes to GitHub?',library:'Files',logs:'Logs',health:'Health',concepts:'How it works'};if(v){crumb1.textContent=v==='chat'?'Chats':'Workspace';crumb2.textContent=t[v]}});
+</script>
+</body></html>

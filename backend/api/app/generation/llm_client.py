@@ -6,7 +6,7 @@ OLLAMA_BASE_URL = os.environ["OLLAMA_BASE_URL"]
 GENERATION_TIMEOUT_SECONDS = float(os.environ.get("GENERATION_TIMEOUT_SECONDS", "180"))
 
 
-def chat(model: str, messages: list[dict], think: bool = True) -> dict:
+def chat(model: str, messages: list[dict], think: bool = True, max_tokens: int | None = None) -> dict:
     """Calls Ollama's /api/chat (non-streaming). Returns
     {"content": str, "thinking": str | None}.
 
@@ -22,6 +22,7 @@ def chat(model: str, messages: list[dict], think: bool = True) -> dict:
             "messages": messages,
             "stream": False,
             "think": think,
+            **({"options": {"num_predict": max_tokens}} if max_tokens else {}),
         },
         timeout=GENERATION_TIMEOUT_SECONDS,
     )

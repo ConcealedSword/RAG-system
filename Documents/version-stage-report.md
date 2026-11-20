@@ -821,3 +821,198 @@ fully signed off.
 (real, verified conversion pipeline and corrected highlight data); the
 frontend visual click-through is the one item still needing a human
 look. Not yet started: Milestone 7 (chat UX polish).
+
+## Milestone 7 — Chat UX polish — built, verified (2026-11-20)
+
+**Built:**
+- **Chat page** (new, default tab): chat list with New / reopen / delete,
+  model picker, Enter-to-send, live elapsed timer while the (slow, local)
+  model works, plain-language error messages.
+- **Answer card:** answer first; **Reasoning** (every search pass, why it
+  re-searched, the model's own thinking trace) and **Sources used** (what each
+  statement is based on + all ranked passages, with "Open" into the preview)
+  are collapsed until clicked; inline images; "may be incomplete" banner.
+- **Conversation memory:** last 15 messages verbatim + LLM-written running
+  summary of older turns (`conversation_state`); follow-up questions are
+  rewritten into standalone search queries before retrieval.
+- **Feedback:** 👍/👎 + optional comment, one row per answer, re-rating updates
+  it, restored when a chat is reopened.
+- **Picture-reading AI picker** (Ingestion page): switch the VLM at runtime
+  (`app_settings`, read fresh by the worker per caption); the app counts
+  documents captioned by a different model and prompts "Re-read now / Not now";
+  re-read runs in the background with progress.
+- Light/dark theme toggle on the whole UI (standing user preference).
+
+**Why:** Build Plan Milestone 7, plus making the app usable end to end by a
+non-technical user (everything is clickable; defaults are simple).
+
+**Verified (real calls and a real browser):**
+- Follow-up "And how do I push those changes to GitHub?" was rewritten to
+  "How do I push changes to GitHub using Git commands?", retrieved in one pass
+  and answered correctly with 4 citations.
+- **Window checkpoint:** 8 turns (16 messages) against the real limit of 15 —
+  summarization fired exactly on turn 8 (first run: window held at 15; re-run after
+  the start-on-user-message fix: window 14, always opening on a user message, 9
+  turns), the summary named the Jarvis project, and "What are
+  its main goals?" was rewritten to "What are the main goals of the Jarvis assistant
+  project?" — i.e. context was preserved. (Test used a throwaway conversation
+  with an unmistakably fake id, deleted afterwards.)
+- **Feedback checkpoint:** 👍 then 👎 + comment stored as one row (upsert),
+  bad rating -> 400, unknown query -> 404, reloaded payload and the reopened chat
+  both show the saved feedback.
+- **VLM switch:** invalid model rejected (400); same model accepted. Only one
+  vision model (minicpm-v) is installed, so a true model change could not be
+  run. Instead one fixture image's `caption_model` was set to a fake value, the
+  app flagged exactly that document as stale, "Re-read now" re-ingested it with
+  the current model, and the flag cleared (fixtures only; ~70 s).
+
+**Bugs found and fixed while doing this:**
+- `/chat/query` defaulted to `deepseek-r1:14b` even though it isn't installed
+  (would 404 for anyone not passing a model) — now uses the first installed
+  model and rejects uninstalled ones clearly.
+- Citation extraction took ~150 s and produced **0 citations** on the first
+  real question: the model had to copy 36-character UUIDs. Now chunks are
+  labelled `c0, c1, ...` and output is capped -> 4 citations on the same kind
+  of question, and the step is a fraction of the time.
+- Window trimming could leave an assistant message first — now always starts on
+  a user message.
+
+## Milestone 8 — Logging and observability — built, verified (2026-11-20)
+
+**Built:** `GET /logs` (unified, time-ordered feed over ingestion events,
+system events, questions, per-pass retrieval rankings and feedback; filter by
+kind, search, paginate), `GET /logs/export` (CSV), `GET /logs/questions/{id}`
+(full trace), a **Logs page** (filters with counts, search, expandable detail,
+"View the full question trace", spreadsheet download), API startup events,
+path register/remove events, VLM switch/re-read events, backup events
+(`backup.sh` now writes `backup_started/completed/failed`, best effort).
+
+**Checkpoint audit — every earlier action -> its log entry:**
+
+| Action (milestone) | Logged as |
+|---|---|
+| Register / remove a path (2) | system_events `path_registered` / `path_removed` (**added now**) |
+| Scan (2) | ingestion_events `scan` (counts + warnings) |
+| New / modified / deleted file found (2, 3) | `new_file` / `modified_file` / `deleted_file` |
+| Approve / decline (2) | `approved` / `declined` (cumulative: 1,433 declined, 79 approved) |
+| Parse timeout / size cap (2) | `timeout` (10 rows) with reason |
+| Extraction / embedding / store failure (2, 3) | `error` with reason + message |
+| Disable / enable / remove embeddings / delete (2) | `disabled` / `enabled` / `embeddings_removed` / `document_deleted` |
+| Worker + API start (1, 8) | system_events `startup` |
+| Backups (3) | system_events `backup_*` (**added now**; was container-stdout only) |
+| Question, answer, model, latency, rewritten query (5, 7) | `queries` |
+| Retrieval rankings per pass, reasoning per pass (4, 5) | `retrieval_iterations` (+ BM25/vector/fused rank per chunk) |
+| Reasoning trace, citations (5) | `queries.reasoning_trace`, `citations` |
+| Feedback (7) | `feedback` |
+| Picture-reading AI switch + re-read (7) | system_events `model_switch`, `vlm_reingest_*` |
+| Chat deleted (7) | system_events `conversation_deleted` |
+| Chat model/time-out errors (5, 7) | system_events `error` (code path reviewed; not triggered live) |
+| *Not logged, by design:* opening a preview, viewing chunks, health checks, listing | read-only views — logging them would drown the log |
+
+**Verified:** all of the above rows visible on the Logs page in a real browser;
+search ("banner.png"), kind filters with counts, a question's full trace modal
+(opens sources too), CSV export (header + rows), and bad-input errors (400s).
+
+## Milestone 9 — End-to-end review — completed; awaiting your sign-off (2026-11-20)
+
+**Walkthrough, in a real browser (headless Chrome driven by a script), against
+the live stack — all steps passed:** open app -> dark mode on, persisted across
+reload -> ask "What does the banner image with the horse show?" (answer in
+~1 min) -> 2 inline images + 10 ranked passages + 1 search pass -> open the
+Markdown source, the PowerPoint citation (page 3, ring + box on the image) and an
+inline image -> thumbs-down + comment saved -> new chat, reopen it, feedback still
+shown -> Logs page (feedback, question, search, backup and re-read rows) and the
+question-trace modal -> Ingestion page (picture-reading AI) -> Concepts page
+search. Registration, scan/approve and multi-modal ingestion were verified in
+earlier milestones and re-checked via the live status list (17 active, none failed)
+and a scan (358 files still awaiting your approval — see below).
+
+**This closes the open Milestone 6 gap** ("never visually confirmed in a real
+browser"). Doing so found and fixed three real bugs:
+1. **Preview of `.md` and `.txt` files returned HTTP 500** (only docx/pptx/xlsx/csv
+   were convertible). Both now convert via LibreOffice as plain text.
+2. **Highlight did not scroll into view** — the scroll ran before earlier pages
+   finished rendering. It now waits for the pages above to render.
+3. **Highlight box was misaligned** — percentages were applied to the full-width
+   wrapper (~880 px) rather than the 700 px page. The wrapper is now page-width; the
+   box sits exactly on the image.
+(Also: a missing favicon caused a console 404; added one.)
+
+**Deferred-items decision (Build Plan, Milestone 9):**
+
+| Item | Decision | Reason |
+|---|---|---|
+| Reranker (BGE-reranker) | **Stay deferred** | RRF put the right passages at the top in every walkthrough question; add only if wrong-top-rank complaints appear. |
+| Knowledge-graph retrieval | **Stay deferred** | No evidence it is needed; notes are mostly prose/tables. |
+| Network-binding hardening | **Recommend pulling into v1.1 — your call** | It was deferred by your explicit decision, so not changed. But today every service port (API, Postgres, Qdrant, MinIO, frontend) is published on all network interfaces, the API has no login and CORS is `*`. Binding the ports to `127.0.0.1` is a one-line-per-port change in `docker-compose.yml` and removes LAN exposure; running containers as non-root is the larger half. |
+| Automatic answer-quality scoring (RAGAS / `evaluations`) | **Not built — candidate for v1.1** | Specified in the tech spec but not in any Build Plan milestone; the table exists and is empty. Listed on the Concepts page as "not built". |
+| Direct picture search (CLIP) | **Not built — candidate for v1.1** | CLIP vectors are stored but retrieval only searches text chunks (picture captions). |
+| Live folder sync / native external-app open | Stay deferred | Out of scope for v1 per spec. |
+
+**Known limitations (honest list):**
+- **Speed:** answers take about 1-4 minutes on the local `qwen2.5` model (one
+  walkthrough answer: 58-83 s; an early 3-pass question: 229 s before the citation
+  fix). It is hardware-bound, not a bug; no streaming yet (a timer is shown).
+- Text/table citations highlight at **page level** only (no in-page box); pictures
+  get a precise box.
+- The ReAct "sufficiency" judge can be over-cautious on vague questions (it re-searched
+  "What is in the Git notes?" three times thinking of the git-notes feature) and then
+  flags the answer "may be incomplete". Working as specified, but worth tuning.
+- **358 discovered files are still awaiting your approval** on the Ingestion page
+  (mostly the Local Ollama Github repo's docs). Approving all would add a lot of
+  non-notes content; approve selectively.
+- Migration 009 had to be applied by hand to the existing database (Postgres init
+  scripts run only on an empty volume); a fresh volume gets it automatically.
+- Not exercised live: the chat time-out / Ollama-down error paths (code reviewed).
+
+**Recommended v1.1 shortlist:** (1) localhost-only port binding, (2) streaming
+answers or a progress indicator per stage, (3) faithfulness scoring, (4) in-page
+highlighting for text, (5) tune the sufficiency prompt.
+
+**Final sign-off is yours** — everything in the Build Plan is built and has
+been exercised; nothing is marked "signed off" on your behalf.
+
+## Final addition — Concepts page — built, verified (2026-11-20)
+
+**Built:** a **Concepts** tab (last in the menu): 23 concepts in 7 groups, each in
+plain language with "where you'll see it" and a **Show technical details**
+toggle, plus search. Includes a "Not built (yet)" group so the page doesn't
+overstate the app (reranker, direct picture search, answer-quality scoring,
+knowledge graph, network hardening). Source of truth for the technical wording:
+[ai-concepts/ai-concepts.md](ai-concepts/ai-concepts.md).
+
+**Verified:** opens from the menu, search ("citation" -> 1 card), technical
+toggle, light and dark themes.
+
+## Design B ("Meridian") — built into the real app, verified (2026-11-20)
+
+**Built (frontend):**
+- New shell: top bar (brand, Ask / Files / Logs / Health / Concepts, AI-model chooser, theme toggle), Design B tokens
+  (`index.css` + `tailwind.config.js`), serif/sans type, one icon set.
+- **Ask:** chat list (grouped by day, search, delete with confirm), star-map band (zoom/pan, folder outlines,
+  hide/show), real thread (bubbles, thinking indicator with timer), answers with numbered source markers placed after
+  the statements they support, source chips, copy / helpful / not helpful (+ note) / ask again / Show on map, collapsible
+  "How it searched" and "All passages found", inline pictures, "may be incomplete" banner.
+- **Document viewer:** opens beside the chat; real converted pages; exact-words highlight with a "Used in this answer"
+  tag; tabs per cited source; page controls; Jump to highlight; Open original; Esc to close.
+- **Files:** full star map + folder list + detail/Open, pending-files banner, and the original management tools restyled.
+- **Health:** real history bars. **Logs / Concepts:** restyled (Concepts gains "The big picture" and a "knowledge map" entry).
+
+**Built (backend):** `GET /map`, `GET /health/history` + background health recorder + migration 010, `sources[].text`.
+
+**Verified against the live stack in headless Chrome:** map drew all 38 readable files in 6 folders; a real question
+(136 s) returned 4 markers, 2 lit stars and a query link; the viewer opened the real converted Word document (13 pages) on
+the correct page with the exact words highlighted, in view, tagged; second source highlighted; hovering a marker lights its
+star; reloading a saved chat restored answer, map and saved feedback; opening a source from the passages list; Esc closes;
+New chat resets the map; deleting a chat (confirm) emptied the list; Files page selection/Open and manage sections; Logs,
+Concepts, Health (real bars), dark theme. No script errors (one benign pdf.js "text layer cancelled" notice).
+
+**Bugs found and fixed while building:** Vite served a stale ChatPage (restart fixed); Icon `className` replaced its size
+(huge icons); real map positions bunched in one band (rank blend + folder pull); folder labels clipped (truncate + clamp);
+legend covered the question marker; every page's text layer redrew when the highlight appeared (now only the hit page).
+
+**Known limitations:** map distances are approximate (PCA of 1024-D to 2-D); folder outlines can overlap when a folder is
+spread across topics; exact highlighting needs the passage's words to appear on the converted page (tables/OCR text may
+fall back to showing the page); answers still take 1-4 minutes on the local model; the in-app name is "RAG System" (the design mock-ups called it Meridian);
+ 
+

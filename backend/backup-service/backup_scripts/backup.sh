@@ -13,8 +13,20 @@ DEST="$BACKUP_ROOT/$TIMESTAMP"
 
 log() { echo "[backup $TIMESTAMP] $*"; }
 
+# Best-effort: also record backup events in the app's system_events table so
+# they show up on the Logs page. Never allowed to break or fail the backup.
+log_db() {
+    local event_type="$1" action="$2" message="${3:-}"
+    PGPASSWORD="$POSTGRES_PASSWORD" psql -h "$POSTGRES_HOST" -p "$POSTGRES_PORT" -U "$POSTGRES_USER"         -d "$POSTGRES_DB" -q -v ON_ERROR_STOP=1         -v et="$event_type" -v act="$action" -v msg="$message" -v ts="$TIMESTAMP" -v dest="$DEST" <<'SQL' >/dev/null 2>&1 || true
+INSERT INTO system_events (event_type, component, detail)
+VALUES (:'et'::system_event_type, 'backup',
+        jsonb_build_object('action', :'act', 'timestamp', :'ts', 'path', :'dest', 'message', :'msg'));
+SQL
+}
+
 fail() {
     log "ERROR: $*"
+    log_db error backup_failed "$*"
     log "removing partial backup at $DEST"
     rm -rf "$DEST"
     exit 1
@@ -22,6 +34,7 @@ fail() {
 
 mkdir -p "$DEST/qdrant" || fail "could not create $DEST"
 log "starting backup run"
+log_db other backup_started
 
 # 1. Postgres dump (custom format, so pg_restore can do selective/parallel restore)
 if ! PGPASSWORD="$POSTGRES_PASSWORD" pg_dump -h "$POSTGRES_HOST" -p "$POSTGRES_PORT" \
@@ -60,6 +73,7 @@ fi
 log "minio tarball ok ($(du -h "$DEST/minio.tar.gz" | cut -f1))"
 
 log "backup run complete: $DEST"
+log_db other backup_completed
 
 # 4. Prune backups beyond retention (oldest first, by timestamp-sorted dir name)
 cd "$BACKUP_ROOT" || fail "could not cd into $BACKUP_ROOT"

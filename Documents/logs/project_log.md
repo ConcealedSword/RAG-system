@@ -632,3 +632,98 @@ Timestamps in SGT (UTC+8).
   pass on the "Open" button and, once Milestone 7's chat UI exists,
   clicking an actual citation. Not yet started: Milestone 7 (chat UX
   polish).
+
+## 2026-11-20 13:00 SGT — Startup failure diagnosed and fixed (no code changes)
+- Symptom: `launch.bat` failed at `pip install` for ingestion-worker (exit 2). Re-running the build succeeded, so that failure was transient (network/disk).
+- Real problem: after the build, `rag-frontend` (npm ENOENT package.json) and `rag-ingestion-worker` (No module named 'worker') crashed because bind mounts from `M:\` appeared empty inside containers. M: is a VeraCrypt volume (exFAT) that Docker Desktop's WSL2 backend had not picked up.
+- Fix: restarted Docker Desktop + `wsl --shutdown`; M: mounts then visible. `docker compose up -d` brought all 7 containers up; `/health` overall_ok true; frontend 200 on :3100. portable-ollama came back healthy.
+- Lesson: mount/unlock the VeraCrypt M: drive BEFORE starting Docker Desktop; if containers see empty /app, restart Docker Desktop.
+
+## 2026-11-20 15:20 SGT — Milestones 7, 8, 9 + Concepts page (user: "finish all the milestones, then add the Concepts page")
+(Correction: the "2026-11-20 13:00 SGT" startup-fix entry above was actually written about 14:35 SGT.)
+
+**Backend**
+- Migration `009_milestones_7_8.sql` (applied by hand with psql): `app_settings`;
+  `queries.conversation_id/latency_ms/possibly_incomplete/standalone_query`;
+  `conversation_state.title/created_at/summarized_message_count` + unique index;
+  unique `feedback.query_id`.
+- New: `generation/conversation.py` (15-message window, summary, follow-up
+  rewriting), `routers/settings.py` (VLM picker + background re-read),
+  `routers/logs.py` (unified feed, CSV export, question trace), `event_log.py`.
+- Rewrote `routers/chat.py` (conversation memory, `build_query_payload` shared by
+  live answers and reloaded chats, feedback upsert, conversations list/get/delete,
+  friendly 400/502/504 errors, possibly_incomplete flag). `react_loop.py` now returns
+  `possibly_incomplete`.
+- Citation extraction switched to short ids `c0...` + `num_predict` cap (was ~150 s
+  and 0 citations). `llm_client.chat` gained `max_tokens`.
+- Worker `vlm_caption.py` reads the chosen model from `app_settings` per call.
+- Logging gaps closed: path register/remove, API startup, VLM switch/re-read,
+  backups (`backup.sh` -> `system_events`).
+- `preview.py`: `.md`/`.txt` now convertible (was HTTP 500).
+
+**Frontend**
+- New pages: Chat, Logs, Concepts; new components `AnswerCard`, `VlmPicker`;
+  `api/chat.ts`; theme (`theme.ts`, `index.css`, Tailwind `darkMode: class`) with
+  toggle in the menu.
+- `DocumentPreviewModal`: highlight now scrolls after earlier pages render and the
+  overlay is aligned to the page (page-width wrapper). Favicon added.
+
+**Verification** (see version-stage-report.md for detail): follow-up rewriting;
+window/summary at the real 15-message limit (throwaway fake conversation, deleted);
+feedback upsert + validation; VLM stale-detection + background re-read using a
+fixture image; backups logged; CSV export; headless-Chrome walkthrough of the whole
+UI (all steps passed after the three preview bugs above were fixed).
+
+**Housekeeping:** removed my own temp scripts that landed in `backend/api/`
+(bind-mounted dir); deleted exactly the 4 test queries / 3 test conversations /
+3 test feedback rows created by today's tests (the 6 older Milestone 5 queries
+were left untouched); one routine backup run was triggered manually (14 -> 15 backup
+folders; retention is 20, nothing pruned).
+
+**Documentation:** added `manuals/using-the-app.md`, `architecture/use-case-diagram.md`,
+`architecture/flowcharts.md`; updated blueprint, system-architecture, ai-concepts,
+tech-spec (deviations), version-stage-report (Milestones 7, 8, 9, Concepts), docs
+index, root README.
+
+**Open for the user:** final v1 sign-off; decide on localhost-only port binding for
+v1.1; approve (selectively) the 358 pending files.
+
+## 2026-11-20 16:50 SGT — UI redesign exploration (samples only; real app unchanged)
+- Created `Documents/ui-samples/` with four standalone HTML previews (open `index.html`): A Atlas (dark, map + side panel), B Meridian (light, map band + article), C Workbench (three panes, kept from round 1), D Canvas (full-screen map with floating panels).
+- Two earlier rounds (Reading Room / Command Deck / Friendly Guide, then Observatory / Blueprint / Poster) were rejected by the user as "plain" and then "made by students"; those files were deleted.
+- User decisions captured: (1) the **star map** (documents as stars, answer lights up the cited ones) must appear in whatever theme is chosen; (2) the look must read as professional product design.
+- `shared.js` holds the sample data, icon set, navigation, theme toggle and the interactive map (scroll to zoom, drag to pan, hover/click stars, folder outlines, curved links from the question). Samples use fake data; nothing is wired to the API.
+- Verified in headless Chrome for A, B, D: every page switches correctly, no script errors, star hover/click/zoom/pan work, light and dark themes render.
+- Note: map positions are hand-placed. A real version needs a 2-D projection (UMAP/PCA) of chunk embeddings plus a positions endpoint.
+- Next: user picks a direction (or a mix); then rebuild the real React pages in that style, keeping the light/dark toggle, and add the map to the real Chat and Files pages.
+
+## 2026-11-20 17:40 SGT — Direction chosen: B (Meridian); chat page reworked in the preview
+- User chose sample B. First requested change: make the Chat page look like a real chat.
+- `ui-samples/B-meridian.html` chat page now has: chat-history sidebar (grouped Today/Yesterday, New chat, search box), scrolling thread (user bubbles right, assistant answers left with avatar, model + time, source chips, copy/thumbs/retry actions, collapsible "How it searched", follow-up suggestions), composer docked at the bottom, animated "working…" indicator with status steps, empty state with suggested questions.
+- Star map stays pinned above the thread. Each answer remembers which files it used: "Show on map" or clicking a footnote/source chip re-lights that answer's stars; the map label names the question. Map can be hidden/shown and reset.
+- `shared.js` map gained `state` (per-answer cited/found override), `view` (keep zoom when re-lighting) and `getView()` options.
+- Verified in headless Chrome: layout, switching answers on the map, sending a message (typing indicator, reply, map update), new chat, opening other chats, hide/show map, dark theme, all other pages. No script errors.
+- Still sample data only. Waiting for the user's next list of changes before building the real React pages.
+
+## 2026-11-20 18:20 SGT — B preview: document viewer with highlighted passage
+- User asked to see the actual document, with the part used highlighted, when clicking a source.
+- `ui-samples/B-meridian.html`: clicking a footnote number, source chip, or map star opens a viewer beside the chat (sidebar collapses to make room; Esc or X closes). Header with file name/type/page count and "Open original"; tabs to jump between the answer's cited documents; a note saying which statement the passage supports; stacked pages opened at the cited page with the used passage highlighted ("Used in this answer" tag) and a "Jump to highlight" button; page prev/next. Slides and pictures get a box overlay. A looked-at-but-unused file opens with an explicit "not used" note and no highlight.
+- Bug found by the test and fixed: duplicate HTML id (`hl`) between the chat-list sidebar and the highlight, which made the viewer scroll to the wrong element.
+- Verified in headless Chrome: open from footnote/tab/star, correct page and highlight fully in view (Useful Codes p.2, Git-Notes p.1, slide 3, image), unused-doc note, page navigation, Esc/X close, sidebar restored, dark theme, no script errors.
+- IMPORTANT for the real build: today's real viewer (Milestone 6) highlights text at PAGE level only (boxes exist for pictures). Precise passage highlighting of text needs either stored text coordinates at ingestion or matching the chunk text against the PDF text layer in the browser (works for converted DOCX/PPTX too, no re-ingestion). To be decided when building.
+
+## 2026-11-20 19:00 SGT — Design B implemented in the real app (user: "please implement design B based on the html")
+- **Backend:** `routers/map.py` (GET /map: PCA of per-document mean chunk vectors, folder pull, rank blend, cached, pending count
+  from latest scan), `health_monitor.py` + migration `010_health_history.sql` (periodic checks -> `health_checks`; GET
+  /health/history), `sources[].text` in the chat payload. API restarted; migration applied by hand.
+- **Frontend:** new tokens/Tailwind palette, shell (`App.tsx`), `lib/starmap.ts` + `StarMap.tsx`, `lib/answerText.ts`
+  (marker placement), `lib/locate.ts` (exact-passage matching), `lib/model.tsx` (model chooser context), chat components
+  (`ChatSidebar`, `AnswerMessage`, `DocViewer`), rebuilt `ChatPage`, `IngestionPage` (Files), `HealthPage`, restyled
+  `LogsPage` / `ConceptsPage`; icons component.
+- **Verification:** headless-Chrome run against the live stack (see version-stage-report.md). One real question asked
+  (136 s). Cleaned up exactly the test rows it created (1 query, 1 feedback, 1 conversation); the 6 older Milestone 5
+  queries untouched.
+- Docs updated: using-the-app manual rewritten, tech-spec deviations, ai-concepts, blueprint (Flow E), docs index, root README,
+  stage report, in-app Concepts page.
+- Open: none blocking. Ideas noted: follow-up suggestions, per-folder map colours, selectable passages in the viewer.
+

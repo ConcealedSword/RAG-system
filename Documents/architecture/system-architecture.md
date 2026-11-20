@@ -47,3 +47,12 @@ flowchart LR
   "What is MinIO, and why" in the Technical Spec §3 (v1.5) for the full
   rationale.
 - Ports are tracked centrally in `M:\Personal Projects\PORTS.md`.
+- **Backup service:** a seventh container (`backup`) dumps Postgres, snapshots
+  Qdrant and tars MinIO every 2 hours, and logs each run to
+  `system_events`. Not shown in the diagram above for clarity.
+- **Where chat state lives:** `conversation_state` (window + summary),
+  `queries`, `citations`, `retrieval_iterations`, `feedback` in Postgres;
+  `app_settings` holds runtime choices (picture-reading model).
+- See also: [use-case-diagram.md](use-case-diagram.md) and
+  [flowcharts.md](flowcharts.md).
+

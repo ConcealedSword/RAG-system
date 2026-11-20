@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sample D — Canvas</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#eceff4;--dot:#c5ccd9;--panel:rgba(255,255,255,.82);--solid:#ffffff;--ink:#0f172a;--soft:#5b6578;--dim:#8d96a8;--line:rgba(15,23,42,.1);--line2:rgba(15,23,42,.16);--btn:#0f172a;--btnink:#fff;--wash:rgba(15,23,42,.05);--ok:#16a34a;--bad:#dc2626;--cited:#d97706;--found:#2563eb;
+ --m-cited:#e08400;--m-found:#2f6df0;--m-idle:#8793ab;--m-soft:#5b6578;--m-ink:#0f172a;--m-halo:#eceff4;--m-hull:rgba(15,23,42,.03);--m-hull-line:rgba(15,23,42,.22);--m-edge-cited:#e08400;--m-edge-found:#2f6df0;--m-pending:#d6457c;--m-query:#0f172a;--m-tip-bg:#fff;--m-tip-line:rgba(15,23,42,.14);--m-font:Geist,system-ui,sans-serif;
+ --sh:0 1px 2px rgba(15,23,42,.06),0 24px 48px -24px rgba(15,23,42,.3)}
+[data-theme=dark]{--bg:#0d0f14;--dot:#242a36;--panel:rgba(24,27,35,.82);--solid:#181b23;--ink:#eef1f6;--soft:#98a2b5;--dim:#68728a;--line:rgba(255,255,255,.09);--line2:rgba(255,255,255,.16);--btn:#eef1f6;--btnink:#0d0f14;--wash:rgba(255,255,255,.06);--ok:#4ade80;--bad:#ff7a85;--cited:#f0a23a;--found:#6aa2ff;
+ --m-cited:#f5a93f;--m-found:#6aa2ff;--m-idle:#707b94;--m-soft:#97a1b6;--m-ink:#eef1f6;--m-halo:#0d0f14;--m-hull:rgba(255,255,255,.025);--m-hull-line:rgba(255,255,255,.2);--m-edge-cited:#f5a93f;--m-edge-found:#6aa2ff;--m-pending:#ff8fb0;--m-query:#eef1f6;--m-tip-bg:#1d212b;--m-tip-line:rgba(255,255,255,.16);
+ --sh:0 1px 0 rgba(255,255,255,.04) inset,0 24px 48px -24px rgba(0,0,0,.7)}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font:14px/1.5 Geist,system-ui,"Segoe UI",sans-serif;-webkit-font-smoothing:antialiased;overflow:hidden}
+.mono{font-family:"Geist Mono",Consolas,monospace}
+.hide{display:none!important}
+.ic{width:17px;height:17px;flex:none}
+button{font:inherit;color:inherit;cursor:pointer}
+:focus-visible{outline:2px solid var(--ink);outline-offset:2px;border-radius:8px}
+.canvas{position:fixed;inset:0;background-image:radial-gradient(var(--dot) 1.1px,transparent 1.3px);background-size:24px 24px}
+.canvas svg.sm{position:absolute;inset:0}
+.veil{position:absolute;inset:0;background:var(--bg);opacity:0;pointer-events:none;transition:opacity .3s}
+body.veiled .veil{opacity:.82;pointer-events:auto;backdrop-filter:blur(3px)}
+.fl{position:fixed;z-index:10;background:var(--panel);backdrop-filter:blur(18px) saturate(1.4);-webkit-backdrop-filter:blur(18px) saturate(1.4);border:1px solid var(--line);box-shadow:var(--sh);border-radius:16px}
+/* chrome */
+.brand{left:20px;top:18px;display:flex;align-items:center;gap:10px;padding:7px 14px 7px 8px;height:44px}
+.logo{width:28px;height:28px;border-radius:9px;background:var(--btn);display:grid;place-items:center}
+.logo:after{content:"";width:11px;height:11px;border-radius:50%;border:2px solid var(--btnink);box-shadow:6px -5px 0 -3px var(--btnink)}
+.brand b{font-weight:600;letter-spacing:-.01em}.brand span{color:var(--dim)}
+.nav{left:50%;transform:translateX(-50%);top:18px;display:flex;padding:4px;gap:2px;height:44px;border-radius:14px}
+.nav a{display:flex;align-items:center;gap:8px;padding:0 14px;border-radius:10px;color:var(--soft);text-decoration:none;font-weight:500;font-size:13.5px;transition:.12s}
+.nav a:hover{color:var(--ink);background:var(--wash)}.nav a.on{background:var(--btn);color:var(--btnink)}
+.right{right:20px;top:18px;display:flex;align-items:center;gap:8px;padding:4px 4px 4px 14px;height:44px;border-radius:14px}
+.right .m{display:flex;align-items:center;gap:8px;font-weight:500;font-size:13px;color:var(--soft)}.right .m i{width:7px;height:7px;border-radius:50%;background:var(--ok);box-shadow:0 0 0 3px rgba(22,163,74,.18)}
+.sq{width:36px;height:36px;border-radius:10px;border:0;background:var(--wash);display:grid;place-items:center;color:var(--soft)}
+.sq:hover{color:var(--ink);background:var(--line)}
+/* answer */
+.answer{right:20px;top:76px;bottom:104px;width:410px;display:flex;flex-direction:column;overflow:hidden}
+.ah{padding:18px 20px 12px;border-bottom:1px solid var(--line)}
+.ah .t{display:flex;gap:8px;align-items:center;font-size:12px;color:var(--soft)}
+.badge{display:inline-flex;align-items:center;gap:6px;padding:2px 9px;border-radius:99px;background:rgba(22,163,74,.12);color:var(--ok);font-weight:600;font-size:11.5px}
+.badge:before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
+.ah h1{font-size:19px;line-height:1.28;margin:10px 0 0;font-weight:600;letter-spacing:-.015em}
+.ab{flex:1;overflow:auto;padding:16px 20px 20px}
+.ab p{margin:0 0 12px;font-size:14.5px;line-height:1.65}
+.ab code{font:500 12.5px "Geist Mono",monospace;background:var(--wash);padding:2px 7px;border-radius:6px}
+.cite{display:inline-grid;place-items:center;min-width:19px;height:19px;border-radius:6px;background:var(--wash);border:1px solid var(--line);font:600 11px Geist;margin-left:3px;vertical-align:1px;transition:.12s;padding:0}
+.cite:hover,.cite.hot{background:var(--btn);color:var(--btnink);border-color:var(--btn)}
+.h5{margin:18px 0 8px;font-size:11.5px;font-weight:600;letter-spacing:.1em;text-transform:uppercase;color:var(--dim);display:flex;justify-content:space-between}
+.sr{display:grid;grid-template-columns:22px 1fr auto;gap:10px;align-items:center;padding:8px 10px;border:1px solid var(--line);border-radius:10px;margin-bottom:6px;cursor:pointer;background:var(--solid);transition:.12s}
+.sr:hover,.sr.hot{border-color:var(--line2);background:var(--wash)}
+.sr .n{width:22px;height:22px;border-radius:6px;background:var(--wash);display:grid;place-items:center;font:500 11px "Geist Mono";color:var(--soft)}
+.sr.cited .n{background:rgba(224,132,0,.15);color:var(--cited)}
+.sr b{font-size:13px;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:600}.sr small{color:var(--soft);font-size:12px}
+.sr .sc{font:500 11px "Geist Mono";color:var(--dim)}
+.stepper{margin-top:4px;padding-left:18px;position:relative}.stepper:before{content:"";position:absolute;left:4px;top:6px;bottom:6px;width:1px;background:var(--line2)}
+.stepper div{position:relative;margin-bottom:11px;font-size:13px}.stepper div:before{content:"";position:absolute;left:-18px;top:6px;width:9px;height:9px;border-radius:50%;background:var(--solid);border:2px solid var(--ink)}
+.stepper div:last-child:before{background:var(--ink)}.stepper b{display:block;font-weight:600}.stepper span{color:var(--soft)}
+.af{border-top:1px solid var(--line);padding:10px 14px;display:flex;align-items:center;gap:8px;color:var(--soft);font-size:13px}
+.af .sp{flex:1}
+.fb{height:32px;padding:0 11px;border-radius:9px;border:1px solid var(--line2);background:var(--solid);display:flex;align-items:center;gap:6px;font-weight:500;font-size:12.5px}
+.fb:hover{background:var(--wash)}.fb.on{background:var(--btn);color:var(--btnink);border-color:var(--btn)}
+/* composer + tools */
+.composer{left:50%;transform:translateX(calc(-50% - 215px));bottom:24px;width:min(640px,calc(100vw - 560px));display:flex;align-items:center;gap:10px;padding:8px 8px 8px 20px;border-radius:18px}
+.composer input{flex:1;min-width:0;height:42px;border:0;background:none;outline:0;font:inherit;font-size:15px;color:var(--ink)}
+.composer input::placeholder{color:var(--dim)}
+.send{height:42px;padding:0 18px;border-radius:12px;border:0;background:var(--btn);color:var(--btnink);font-weight:600;display:flex;gap:8px;align-items:center}
+.tools{left:20px;bottom:24px;display:flex;flex-direction:column;gap:8px;background:none;border:0;box-shadow:none;backdrop-filter:none}
+.zoom{display:flex;flex-direction:column;background:var(--panel);border:1px solid var(--line);border-radius:12px;box-shadow:var(--sh);backdrop-filter:blur(14px);overflow:hidden;width:38px}
+.zoom button{width:38px;height:36px;border:0;background:none;display:grid;place-items:center;color:var(--soft)}.zoom button+button{border-top:1px solid var(--line)}.zoom button:hover{background:var(--wash);color:var(--ink)}
+.legend{display:flex;flex-direction:column;gap:5px;font-size:12px;color:var(--soft);background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px 12px;box-shadow:var(--sh);backdrop-filter:blur(14px)}
+.legend i{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:8px}
+.hintc{right:450px;bottom:30px;font-size:12px;color:var(--dim);background:none;border:0;box-shadow:none;backdrop-filter:none;display:none}
+/* node popover */
+.node{position:fixed;z-index:12;width:290px;padding:14px 16px;border-radius:14px;background:var(--solid);border:1px solid var(--line2);box-shadow:var(--sh)}
+.node h3{margin:0;font-size:14px;font-weight:600;display:flex;gap:8px;align-items:center;padding-right:24px}
+.node .m{color:var(--soft);font-size:12.5px;margin:2px 0 8px}.node p{margin:0 0 10px;font-size:13px;line-height:1.5;color:var(--ink)}
+.node .x{position:absolute;right:8px;top:8px;width:26px;height:26px;border:0;background:none;color:var(--dim);border-radius:7px;font-size:18px;line-height:1}.node .x:hover{background:var(--wash)}
+.btn{height:32px;padding:0 13px;border-radius:9px;border:1px solid var(--line2);background:var(--solid);display:inline-flex;gap:7px;align-items:center;font-weight:500;font-size:13px}
+.btn:hover{background:var(--wash)}.btn.p{background:var(--btn);border-color:var(--btn);color:var(--btnink)}
+/* library panels */
+.libl{left:20px;top:76px;bottom:24px;width:340px;display:flex;flex-direction:column;overflow:hidden}
+.libl .h{padding:16px 16px 10px}.libl h2{margin:0;font-size:16px;font-weight:600}.libl p{margin:2px 0 10px;color:var(--soft);font-size:13px}
+.search{display:flex;align-items:center;gap:8px;height:36px;border:1px solid var(--line2);border-radius:10px;padding:0 10px;background:var(--solid);color:var(--dim)}
+.search input{flex:1;border:0;background:none;outline:0;color:var(--ink);font:inherit;min-width:0}
+.pend{margin:0 12px 8px;padding:10px 12px;border-radius:10px;border:1px solid rgba(214,69,124,.4);background:rgba(214,69,124,.07);display:flex;gap:10px;align-items:center;font-size:13px}
+.pend b{display:block}.pend span{color:var(--soft);font-size:12px}.pend button{margin-left:auto}
+.list{flex:1;overflow:auto;padding:0 8px 10px}
+.gh{padding:12px 8px 4px;font-size:11px;font-weight:600;letter-spacing:.1em;text-transform:uppercase;color:var(--dim);display:flex;justify-content:space-between}
+.it{display:flex;align-items:center;gap:9px;padding:7px 8px;border-radius:8px;cursor:pointer;font-size:13.5px}
+.it:hover,.it.sel{background:var(--wash)}.it .ic{color:var(--dim)}.it .n{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pill{font-size:11.5px;font-weight:600;padding:1px 8px;border-radius:99px;background:rgba(22,163,74,.12);color:var(--ok)}.pill.w{background:rgba(217,119,6,.14);color:var(--cited)}
+.libr{right:20px;top:76px;width:240px;padding:14px 16px}.libr h4{margin:0 0 10px;font-size:11.5px;letter-spacing:.1em;text-transform:uppercase;color:var(--dim);font-weight:600}
+.libr .row{display:flex;justify-content:space-between;padding:6px 0;font-size:13.5px;border-top:1px solid var(--line)}.libr .row:first-of-type{border:0}.libr .row b{font-weight:600}
+.libr .btn{width:100%;justify-content:center;margin-top:8px}
+/* sheets */
+.sheet{left:50%;transform:translateX(-50%);top:76px;bottom:24px;width:min(960px,calc(100vw - 40px));display:flex;flex-direction:column;overflow:hidden;z-index:11}
+.sheet .sh{padding:22px 26px 14px;border-bottom:1px solid var(--line);display:flex;align-items:flex-end;justify-content:space-between;gap:12px}
+.sheet h1{margin:0;font-size:24px;letter-spacing:-.02em;font-weight:600}.sheet .sh p{margin:3px 0 0;color:var(--soft)}
+.sheet .sb{flex:1;overflow:auto}
+table{width:100%;border-collapse:collapse}
+th{font-size:11.5px;font-weight:600;color:var(--dim);text-align:left;padding:11px 26px;border-bottom:1px solid var(--line);letter-spacing:.06em;text-transform:uppercase;position:sticky;top:0;background:var(--solid)}
+td{padding:13px 26px;border-bottom:1px solid var(--line);font-size:14px}tr:hover td{background:var(--wash)}
+.k{font-size:11.5px;font-weight:600;padding:2px 9px;border-radius:99px}
+.k.Question{background:rgba(37,99,235,.12);color:var(--found)}.k.Feedback{background:rgba(220,38,38,.12);color:var(--bad)}.k.System{background:var(--wash);color:var(--soft)}.k.Files{background:rgba(217,119,6,.14);color:var(--cited)}
+.hg{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:14px;padding:22px 26px}
+.hc{border:1px solid var(--line);border-radius:14px;padding:16px 18px;background:var(--solid)}.hc h3{margin:0;font-size:14.5px;display:flex;justify-content:space-between;align-items:center}.hc p{margin:2px 0 14px;color:var(--soft);font-size:13px}
+.bars{display:flex;gap:2px;height:26px;align-items:flex-end}.bars i{flex:1;background:var(--ok);border-radius:2px;opacity:.85}
+.hc .f{display:flex;justify-content:space-between;font-size:12px;color:var(--dim);margin-top:8px}
+.cg{display:grid;grid-template-columns:repeat(auto-fill,minmax(400px,1fr));gap:16px;padding:22px 26px}
+.cc{border:1px solid var(--line);border-radius:14px;overflow:hidden;background:var(--solid)}.cc svg{display:block;width:100%;height:130px;background:var(--wash);border-bottom:1px solid var(--line)}
+.cc div{padding:16px 18px 18px}.cc h3{margin:0 0 4px;font-size:15.5px}.cc p{margin:0;color:var(--soft)}
+.back{position:fixed;left:20px;top:70px;z-index:30;font-size:11.5px;color:var(--dim);text-decoration:none;display:none}
+.back2{position:fixed;right:20px;bottom:6px;z-index:30;font-size:11.5px;color:var(--dim);text-decoration:none}
+@media(max-width:1000px){.answer{left:20px;width:auto;top:auto;height:46vh;bottom:96px}.composer{transform:translateX(-50%);width:calc(100vw - 40px)}.tools,.libr{display:none}.nav a span{display:none}}
+</style></head>
+<body>
+<div class="canvas"><svg id="map" aria-label="Map of your documents"></svg><div class="veil"></div></div>
+<a class="back2" href="index.html">← All samples</a>
+
+<div class="fl brand"><div class="logo"></div><b>Canvas</b><span>/ RAG System</span></div>
+<nav class="fl nav">
+ <a data-go="chat" href="#chat"><svg class="ic"><use href="#i-chat"/></svg><span>Ask</span></a>
+ <a data-go="library" href="#library"><svg class="ic"><use href="#i-map"/></svg><span>Files</span></a>
+ <a data-go="logs" href="#logs"><svg class="ic"><use href="#i-list"/></svg><span>Logs</span></a>
+ <a data-go="health" href="#health"><svg class="ic"><use href="#i-pulse"/></svg><span>Health</span></a>
+ <a data-go="concepts" href="#concepts"><svg class="ic"><use href="#i-book"/></svg><span>Concepts</span></a></nav>
+<div class="fl right"><span class="m"><i></i>qwen2.5</span><button class="sq" data-theme-toggle></button></div>
+
+<!-- CHAT -->
+<section data-view="chat">
+ <aside class="fl answer">
+  <div class="ah"><div class="t"><span class="badge">Complete</span><span>1 search · 58 s · 10 passages</span></div><h1>How do I push my changes to GitHub?</h1></div>
+  <div class="ab">
+   <p>Commit your changes, then run <code>git push</code> from inside your project folder.<button class="cite" data-doc="useful">1</button></p>
+   <p>On a new branch, use <code>git push -u origin branch-name</code> the first time so Git remembers where to send it.<button class="cite" data-doc="useful">1</button> If it’s rejected, run <code>git pull</code> first, resolve any conflicts, then push again.<button class="cite" data-doc="git">2</button></p>
+   <div class="h5"><span>Sources</span><span>5 files</span></div><div id="srcs"></div>
+   <div class="h5"><span>How it searched</span></div>
+   <div class="stepper"><div><b>Understood your question</b><span>“push changes to GitHub using Git commands”</span></div><div><b>Searched your files</b><span>Words and meaning, merged</span></div><div><b>Wrote the answer</b><span>Every statement linked to a source</span></div></div>
+  </div>
+  <div class="af"><span>Helpful?</span><button class="fb" id="fy"><svg class="ic"><use href="#i-up"/></svg>Yes</button><button class="fb" id="fno"><svg class="ic"><use href="#i-down"/></svg>No</button><span class="sp"></span><button class="sq" aria-label="Copy answer"><svg class="ic"><use href="#i-copy"/></svg></button></div>
+ </aside>
+ <div class="fl tools"><div class="zoom"><button id="zin" aria-label="Zoom in"><svg class="ic"><use href="#i-plus"/></svg></button><button id="zout" aria-label="Zoom out"><svg class="ic"><use href="#i-minus"/></svg></button><button id="zrs" aria-label="Reset view"><svg class="ic"><use href="#i-reset"/></svg></button></div>
+  <div class="legend"><span><i style="background:var(--m-cited)"></i>Used in answer</span><span><i style="background:var(--m-found)"></i>Looked at</span><span><i style="background:var(--m-idle)"></i>Other files</span><span><i style="background:var(--m-pending)"></i>Not read yet</span></div></div>
+ <form class="fl composer" onsubmit="return false"><input placeholder="Ask your documents anything…" aria-label="Question"><button class="send"><span>Ask</span><svg class="ic"><use href="#i-send"/></svg></button></form>
+</section>
+
+<!-- FILES -->
+<section data-view="library" class="hide">
+ <aside class="fl libl"><div class="h"><h2>Files</h2><p>Position on the map shows how similar the content is.</p><label class="search"><svg class="ic"><use href="#i-search"/></svg><input id="q" placeholder="Search files…" aria-label="Search files"></label></div>
+  <div class="pend"><div><b>358 new files found</b><span>Waiting for approval</span></div><button class="btn p">Review</button></div><div class="list" id="list"></div></aside>
+ <aside class="fl libr"><h4>Summary</h4><div class="row"><span>Files read</span><b>16</b></div><div class="row"><span>Folders</span><b>5</b></div><div class="row"><span>Waiting</span><b>358</b></div><div class="row"><span>Needs a look</span><b>1</b></div><button class="btn"><svg class="ic"><use href="#i-folder"/></svg>Add folder</button><button class="btn p"><svg class="ic"><use href="#i-reset"/></svg>Scan for changes</button></aside>
+</section>
+
+<!-- SHEETS -->
+<section class="fl sheet hide" data-view="logs"><div class="sh"><div><h1>Logs</h1><p>Everything the system has done, newest first.</p></div></div><div class="sb"><table><thead><tr><th style="width:120px">Time</th><th style="width:130px">Type</th><th>Detail</th><th style="width:120px">Note</th></tr></thead><tbody id="lrows"></tbody></table></div></section>
+<section class="fl sheet hide" data-view="health"><div class="sh"><div><h1>Health</h1><p>All five services are running normally.</p></div></div><div class="sb"><div class="hg" id="hg"></div></div></section>
+<section class="fl sheet hide" data-view="concepts"><div class="sh"><div><h1>How it works</h1><p>Four ideas behind every answer, in plain words.</p></div></div><div class="sb"><div class="cg" id="cg"></div></div></section>
+
+<div class="node hide" id="node"></div>
+
+<script src="shared.js"></script>
+<script>
+const S=Shared; S.sprite(); S.initTheme();
+let map=null,cur='chat';const node=document.getElementById('node');
+function showNode(d){ if(!d){node.classList.add('hide');return}
+ const p=map.screenPos(d.id);node.innerHTML=`<button class="x" aria-label="Close">×</button><h3><svg class="ic"><use href="#i-${d.type==='image'?'image':'layers'}"/></svg>${d.name}</h3><div class="m">${d.folder}${d.page?' · page '+d.page:''}${d.st==='cited'?' · cited in answer':''}</div><p>${d.snip}</p><button class="btn p"><svg class="ic"><use href="#i-ext"/></svg>Open${d.page?' at page '+d.page:''}</button>`;
+ node.classList.remove('hide');const w=290,h=node.offsetHeight;let x=p.x+18,y=p.y-24;const maxX=innerWidth-(cur==='chat'?450:260)-w;if(x>maxX)x=p.x-w-18;if(y+h>innerHeight-20)y=innerHeight-h-20;node.style.left=Math.max(20,x)+'px';node.style.top=Math.max(76,y)+'px';
+ node.querySelector('.x').onclick=()=>{map.select(null)}}
+function mountMap(mode){ map=S.mount(document.getElementById('map'),{mode,hulls:true,labels:mode==='library'?'all':'smart',onSelect:showNode});
+ map.setView(mode==='library'?-440:-70,-150,mode==='library'?1700:1480);bindChat()}
+function bindChat(){}
+/* chat bindings */
+const srcs=S.DOCS.filter(d=>d.rank).sort((a,b)=>a.rank-b.rank);
+document.getElementById('srcs').innerHTML=srcs.map(d=>`<div class="sr ${d.st}" data-doc="${d.id}"><span class="n">${d.rank}</span><div style="min-width:0"><b>${d.name}</b><small>${d.folder} · page ${d.page}</small></div><span class="sc">${d.score.toFixed(2)}</span></div>`).join('');
+const hot=(id,on)=>{map&&map.highlight(id,on);document.querySelectorAll(`.cite[data-doc="${id}"],.sr[data-doc="${id}"]`).forEach(e=>e.classList.toggle('hot',on))};
+document.querySelectorAll('.cite,.sr').forEach(e=>{e.onmouseenter=()=>hot(e.dataset.doc,true);e.onmouseleave=()=>hot(e.dataset.doc,false);e.onclick=()=>{map.select(e.dataset.doc);map.focus(e.dataset.doc);setTimeout(()=>showNode(S.DOCS.find(d=>d.id===e.dataset.doc)),30)}});
+zin.onclick=()=>map.zoomBy(1/1.3);zout.onclick=()=>map.zoomBy(1.3);zrs.onclick=()=>map.setView(-70,-150,1480);
+fy.onclick=()=>{fy.classList.toggle('on');fno.classList.remove('on')};fno.onclick=()=>{fno.classList.toggle('on');fy.classList.remove('on')};
+/* library list */
+function buildList(f){const list=document.getElementById('list');const g={};S.DOCS.filter(d=>d.name.toLowerCase().includes((f||'').toLowerCase())).forEach(d=>(g[d.folder]=g[d.folder]||[]).push(d));
+ list.innerHTML=Object.entries(g).map(([n,ds])=>`<div class="gh"><span>${n}</span><span>${ds.length}</span></div>`+ds.map(d=>`<div class="it" data-doc="${d.id}"><svg class="ic"><use href="#i-${d.type==='image'?'image':'layers'}"/></svg><span class="n">${d.name}</span><span class="pill ${d.warn?'w':''}">${d.warn?'Needs a look':'Active'}</span></div>`).join('')).join('')||'<div style="padding:20px;color:var(--soft)">No files match.</div>';
+ list.querySelectorAll('.it').forEach(r=>{r.onmouseenter=()=>map.highlight(r.dataset.doc,true);r.onmouseleave=()=>map.highlight(r.dataset.doc,false);r.onclick=()=>{map.select(r.dataset.doc);map.focus(r.dataset.doc);setTimeout(()=>showNode(S.DOCS.find(d=>d.id===r.dataset.doc)),30)}})}
+document.getElementById('q').oninput=e=>buildList(e.target.value);
+/* tables / grids */
+document.getElementById('lrows').innerHTML=S.LOGS.map(l=>`<tr><td class="mono" style="color:var(--soft)">${l.t}</td><td><span class="k ${l.k}">${l.k}</span></td><td>${l.d}</td><td style="color:var(--soft)">${l.m||''}</td></tr>`).join('');
+document.getElementById('hg').innerHTML=S.HEALTH.map((h,i)=>`<div class="hc"><h3>${h.n}<span class="pill">Running</span></h3><p>${h.d}</p><div class="bars">${Array.from({length:32},(_,k)=>`<i style="height:${55+((k*29+i*19)%45)}%"></i>`).join('')}</div><div class="f"><span>32 checks · all passed</span><span class="mono">${h.v}</span></div></div>`).join('');
+const dia={rag:'<circle cx="80" cy="65" r="24" fill="none" stroke="var(--ink)" stroke-width="2"/><path d="M108 65h92" stroke="var(--cited)" stroke-width="2" stroke-dasharray="4 4"/><rect x="210" y="35" width="76" height="60" rx="8" fill="none" stroke="var(--found)" stroke-width="2"/><path d="M224 56h48M224 68h36M224 80h42" stroke="var(--found)" stroke-width="2"/>',
+ hybrid:'<circle cx="140" cy="65" r="42" fill="rgba(37,99,235,.12)" stroke="var(--found)" stroke-width="2"/><circle cx="188" cy="65" r="42" fill="rgba(217,119,6,.12)" stroke="var(--cited)" stroke-width="2"/><text x="108" y="69" fill="var(--soft)" font-size="11">words</text><text x="190" y="69" fill="var(--soft)" font-size="11">meaning</text>',
+ cite:'<circle cx="60" cy="65" r="8" fill="var(--cited)"/><path d="M68 62 220 30M68 68 220 100" stroke="var(--cited)" stroke-width="1.5" fill="none"/><rect x="220" y="14" width="80" height="32" rx="7" fill="none" stroke="var(--line2)" stroke-width="1.5"/><rect x="220" y="84" width="80" height="32" rx="7" fill="none" stroke="var(--line2)" stroke-width="1.5"/>',
+ memory:'<g fill="var(--ink)"><rect x="40" y="52" width="22" height="26" rx="5" opacity=".15"/><rect x="70" y="52" width="22" height="26" rx="5" opacity=".25"/><rect x="100" y="52" width="22" height="26" rx="5" opacity=".4"/><rect x="150" y="52" width="22" height="26" rx="5"/><rect x="180" y="52" width="22" height="26" rx="5"/><rect x="210" y="52" width="22" height="26" rx="5"/><rect x="240" y="52" width="22" height="26" rx="5"/></g>'};
+document.getElementById('cg').innerHTML=S.CONCEPTS.map(c=>`<div class="cc"><svg viewBox="0 0 340 130">${dia[c.g]}</svg><div><h3>${c.t}</h3><p>${c.d}</p></div></div>`).join('');
+mountMap('answer');
+S.initNav(v=>{ if(!v)return; cur=v; node.classList.add('hide');
+ const wantLib=v!=='chat'; const isLib=document.getElementById('map').classList.contains('all');
+ if(wantLib!==isLib||!map){mountMap(wantLib?'library':'answer')}
+ if(v==='library'){buildList('')}
+ document.body.classList.toggle('veiled',['logs','health','concepts'].includes(v))});
+</script>
+</body></html>

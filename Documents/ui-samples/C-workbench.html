@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sample C — Workbench</title>
+<style>
+:root{--bg:#f2f3f5;--pane:#ffffff;--ink:#202327;--soft:#6a7079;--line:#dfe2e7;--ac:#2b59ff;--acs:#e8edff;--ok:#1f9d57;--warn:#d98a00;--bad:#d2392f;--hl:#fff1a8}
+[data-theme=dark]{--bg:#121316;--pane:#1b1d22;--ink:#e7e9ee;--soft:#8b919b;--line:#2b2e35;--ac:#7c99ff;--acs:#222a47;--ok:#4cc789;--warn:#f0b13a;--bad:#ff7b72;--hl:#5a4a10}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 "Segoe UI Variable","Segoe UI",sans-serif;display:flex;flex-direction:column}
+.bar{display:flex;align-items:center;gap:6px;padding:0 12px;height:44px;background:var(--pane);border-bottom:1px solid var(--line)}
+.bar .logo{font-weight:700;margin-right:14px}
+.bar a{padding:6px 12px;border-radius:6px;color:var(--soft);text-decoration:none}
+.bar a.on{background:var(--acs);color:var(--ac);font-weight:600}
+.bar .sp{flex:1}
+button{font:inherit;cursor:pointer;color:inherit}
+.btn{border:1px solid var(--line);background:var(--pane);border-radius:6px;padding:5px 11px}
+.btn.p{background:var(--ac);color:#fff;border-color:var(--ac)}
+.panes{flex:1;display:grid;grid-template-columns:270px minmax(380px,1fr) minmax(340px,.9fr);min-height:0}
+.pane{background:var(--pane);border-right:1px solid var(--line);display:flex;flex-direction:column;min-height:0}
+.pane:last-child{border:0;background:var(--bg)}
+.ph{padding:10px 14px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--soft);font-weight:600}
+.scroll{overflow:auto;flex:1;padding:8px}
+.tree div{padding:5px 8px;border-radius:5px;display:flex;gap:8px;align-items:center;font-size:13px}
+.tree div:hover{background:var(--bg)}
+.tree .d{width:8px;height:8px;border-radius:50%;background:var(--ok);flex:none}
+.tree .w{background:var(--warn)}.tree .x{background:var(--bad)}
+.tree .f{font-weight:600;color:var(--soft);margin-top:8px}
+.tree .in{padding-left:24px}
+.pend{margin:8px;padding:10px;border-radius:8px;background:var(--acs);color:var(--ac);font-size:13px}
+.msgs{padding:18px;display:flex;flex-direction:column;gap:16px;overflow:auto;flex:1}
+.me{align-self:flex-end;background:var(--ac);color:#fff;padding:9px 14px;border-radius:14px 14px 3px 14px;max-width:80%}
+.ai{border:1px solid var(--line);border-radius:12px;padding:16px;background:var(--pane)}
+.ai p{margin:0 0 10px}
+.ai code{background:var(--bg);padding:1px 6px;border-radius:4px;font:13px Consolas,monospace}
+.cite{display:inline-block;background:var(--acs);color:var(--ac);border:0;border-radius:4px;font-size:11px;font-weight:700;padding:0 6px;margin-left:2px}
+.cite.on{background:var(--ac);color:#fff}
+.chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
+.sec{border-top:1px solid var(--line);margin-top:12px;padding-top:8px;color:var(--soft);font-size:13px}
+.sec summary{cursor:pointer}
+.inp{padding:12px;border-top:1px solid var(--line);display:flex;gap:8px}
+.inp input{flex:1;border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:8px;padding:10px 12px;font:inherit}
+.vwrap{padding:16px;overflow:auto;flex:1}
+.doc{background:#fff;color:#222;max-width:520px;margin:0 auto;aspect-ratio:3/4;border-radius:3px;box-shadow:0 8px 30px -10px #0006;padding:38px 42px;position:relative;font:12px/1.7 Georgia,serif}
+.doc h4{margin:0 0 14px;font:700 17px Georgia,serif}
+.doc .ln{height:7px;background:#e3e5ea;border-radius:3px;margin:9px 0}
+.doc .hlb{position:absolute;left:34px;right:34px;border:2px solid var(--bad);background:rgba(210,57,47,.14);border-radius:4px;transition:top .35s,height .35s}
+.vt{display:flex;gap:8px;align-items:center}
+.pg{text-align:center;color:var(--soft);font-size:12px;margin-top:10px}
+@media(max-width:1100px){.panes{grid-template-columns:1fr}.pane:not(:nth-child(2)){display:none}}
+.hide{display:none!important}
+
+.page{flex:1;overflow:auto;padding:28px;max-width:960px;width:100%;margin:0 auto}
+.page h2{margin:0 0 14px;font-size:22px}.card{background:var(--pane);border:1px solid var(--line);border-radius:10px;margin-bottom:16px;overflow:hidden}
+.rw{display:flex;gap:12px;align-items:center;padding:11px 16px;border-bottom:1px solid var(--line)}.rw:last-child{border:0}.rw .sp2{flex:1}.rw span{color:var(--soft)}
+.dot{width:9px;height:9px;border-radius:50%;background:var(--ok)}.dot.w{background:var(--warn)}
+.tg{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+
+</style></head>
+<body>
+<a href="index.html" style="position:fixed;bottom:8px;left:8px;z-index:99;font:12px Segoe UI,sans-serif;background:#000a;color:#fff;padding:4px 10px;border-radius:12px;text-decoration:none">&larr; All samples</a>
+<div class="bar"><span class="logo">▣ RAG Workbench</span><a data-go="chat" href="#chat">Workspace</a><a data-go="library" href="#library">Files</a><a data-go="logs" href="#logs">Logs</a><a data-go="health" href="#health">Health</a><a data-go="concepts" href="#concepts">Concepts</a><span class="sp"></span><span style="color:var(--soft)">qwen2.5 ▾</span><button class="btn" onclick="var h=document.documentElement;h.dataset.theme=h.dataset.theme=='dark'?'light':'dark'">◐</button></div>
+<div class="panes" data-view="chat">
+<section class="pane"><div class="ph">Library <button class="btn" style="padding:1px 8px;text-transform:none;letter-spacing:0">Scan</button></div>
+<div class="pend">358 new files found. <b>Review →</b></div>
+<div class="scroll tree">
+<div class="f">▾ AI Notes</div>
+<div class="in"><i class="d"></i>Useful Codes.docx</div><div class="in"><i class="d"></i>Git-Notes.docx</div><div class="in"><i class="d"></i>AI-Notes.docx</div>
+<div class="f">▾ test-fixtures</div>
+<div class="in"><i class="d"></i>presentation.pptx</div><div class="in"><i class="d w"></i>scanned.pdf</div>
+<div class="f">▸ Local Ollama Github <span style="font-weight:400">(358 waiting)</span></div>
+<div class="f">▾ Picture-reading AI</div><div class="in">minicpm-v ▾</div></div></section>
+
+<section class="pane"><div class="ph">Conversation</div>
+<div class="msgs"><div class="me">How do I push my changes to GitHub?</div>
+<div class="ai"><p>Commit, then run <code>git push</code> from your project folder.<button class="cite on" data-s="0">1</button></p>
+<p>The first time on a new branch use <code>git push -u origin branch-name</code>.<button class="cite" data-s="1">2</button> If it is rejected, pull first.<button class="cite" data-s="2">3</button></p>
+<div class="chips"><button class="btn">👍</button><button class="btn">👎</button></div>
+<details class="sec"><summary>Reasoning · 1 search pass</summary><p>Rewrote the question, found 10 passages, enough to answer.</p></details>
+<details class="sec"><summary>10 sources used</summary><p>Click a number above to see the spot in the document →</p></details></div></div>
+<div class="inp"><input placeholder="Ask a question…"><button class="btn p">Ask</button></div></section>
+
+<section class="pane"><div class="ph"><span class="vt" id="vt">Useful Codes.docx</span><span>page <b id="pn">2</b></span></div>
+<div class="vwrap"><div class="doc"><h4>Git commands</h4>
+<div class="ln"></div><div class="ln" style="width:90%"></div><div class="ln" style="width:70%"></div>
+<div class="ln"></div><div class="ln" style="width:85%"></div><div class="ln" style="width:60%"></div>
+<div class="ln"></div><div class="ln" style="width:95%"></div><div class="ln" style="width:75%"></div>
+<div class="ln"></div><div class="ln" style="width:88%"></div><div class="ln" style="width:50%"></div>
+<div class="ln"></div><div class="ln" style="width:92%"></div><div class="ln" style="width:66%"></div>
+<div class="hlb" id="hb" style="top:36%;height:11%"></div></div><div class="pg">Highlight shows where the answer came from</div></div></section>
+</div>
+<div class="page hide" data-view="library"><h2>Files</h2><div class="pend" style="margin:0 0 16px">358 new files found. <b>Review and approve →</b></div><div class="card"><div class="rw"><i class="dot "></i><b>Useful Codes.docx</b><span>AI Notes</span><span class="sp2"></span><span>active</span><button class="btn">Open</button></div><div class="rw"><i class="dot "></i><b>Git-Notes.docx</b><span>AI Notes</span><span class="sp2"></span><span>active</span><button class="btn">Open</button></div><div class="rw"><i class="dot "></i><b>AI-Notes.docx</b><span>AI Notes</span><span class="sp2"></span><span>active</span><button class="btn">Open</button></div><div class="rw"><i class="dot "></i><b>presentation.pptx</b><span>test-fixtures</span><span class="sp2"></span><span>active</span><button class="btn">Open</button></div><div class="rw"><i class="dot w"></i><b>scanned.pdf</b><span>test-fixtures</span><span class="sp2"></span><span>needs a look</span><button class="btn">Open</button></div></div></div><div class="page hide" data-view="logs"><h2>Activity log</h2><div class="card"><div class="rw"><span style="width:70px">15:07:56</span><b style="width:90px">Feedback</b><span>down: “citation split oddly”</span></div><div class="rw"><span style="width:70px">15:07:50</span><b style="width:90px">Question</b><span>What does the banner image with the horse show?</span></div><div class="rw"><span style="width:70px">15:04:41</span><b style="width:90px">System</b><span>backup completed</span></div><div class="rw"><span style="width:70px">15:04:01</span><b style="width:90px">Files</b><span>banner.png re-read with minicpm-v</span></div><div class="rw"><span style="width:70px">14:52:03</span><b style="width:90px">Question</b><span>What is in the Git notes?</span></div></div></div><div class="page hide" data-view="health"><h2>Health</h2><div class="card"><div class="rw"><i class="dot"></i><b>Database</b><span class="sp2"></span><span>running</span></div><div class="rw"><i class="dot"></i><b>Search index</b><span class="sp2"></span><span>running</span></div><div class="rw"><i class="dot"></i><b>Image store</b><span class="sp2"></span><span>running</span></div><div class="rw"><i class="dot"></i><b>AI engine (Ollama)</b><span class="sp2"></span><span>running</span></div><div class="rw"><i class="dot"></i><b>Documents drive</b><span class="sp2"></span><span>running</span></div></div></div><div class="page hide" data-view="concepts"><h2>How this app works</h2><div class="tg"><div class="card" style="padding:16px"><b>Retrieval-Augmented Generation</b><p style="margin:6px 0 0;color:var(--soft)">The AI looks things up in your files first, then answers using only what it found.</p></div><div class="card" style="padding:16px"><b>Hybrid search</b><p style="margin:6px 0 0;color:var(--soft)">Two searches, exact words and meaning, are merged so either can surface the best passage.</p></div><div class="card" style="padding:16px"><b>Citations</b><p style="margin:6px 0 0;color:var(--soft)">Every statement in an answer is linked to the passage that supports it.</p></div><div class="card" style="padding:16px"><b>Conversation memory</b><p style="margin:6px 0 0;color:var(--soft)">Your last 15 messages are remembered; older ones are summarized.</p></div></div></div>
+<script>
+const S=[["Useful Codes.docx",2,"36%","11%"],["Git-Notes.docx",1,"58%","9%"],["Git-Notes.docx",1,"20%","8%"]];
+document.querySelectorAll('.cite').forEach(b=>b.onclick=()=>{document.querySelectorAll('.cite').forEach(x=>x.classList.remove('on'));b.classList.add('on');const s=S[b.dataset.s];vt.textContent=s[0];pn.textContent=s[1];hb.style.top=s[2];hb.style.height=s[3]});
+</script>
+<script>
+(function(){
+  var cur='chat';
+  function go(v){
+    cur=v;
+    document.querySelectorAll('[data-view]').forEach(function(e){e.classList.toggle('hide',e.getAttribute('data-view')!==v)});
+    document.querySelectorAll('[data-go]').forEach(function(a){a.classList.toggle('on',a.getAttribute('data-go')===v)});
+    window.scrollTo(0,0);
+    if(history.replaceState)history.replaceState(null,'','#'+v);
+  }
+  document.addEventListener('click',function(e){
+    var a=e.target.closest('[data-go]');
+    if(a){e.preventDefault();go(a.getAttribute('data-go'));}
+  });
+  go((location.hash||'#chat').slice(1)||'chat');
+})();
+</script>
+</body></html>

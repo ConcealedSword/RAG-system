@@ -16,6 +16,16 @@ if errorlevel 1 (
     exit /b 1
 )
 
+echo Checking Docker can see the project files ^(M: drive^) ...
+docker run --rm --entrypoint test -v "%~dp0frontend:/x" postgres:16-alpine -f /x/package.json >nul 2>&1
+if errorlevel 1 (
+    echo [ERROR] Docker cannot see the project files on the M: drive.
+    echo This usually means the VeraCrypt M: drive was unlocked AFTER Docker Desktop started.
+    echo Fix: make sure M: is unlocked, then fully quit and restart Docker Desktop, then run this again.
+    pause
+    exit /b 1
+)
+
 echo Checking portable Ollama at http://localhost:11500 ...
 powershell -NoProfile -Command "try { (Invoke-WebRequest -Uri 'http://localhost:11500/api/tags' -UseBasicParsing -TimeoutSec 3).StatusCode } catch { exit 1 }" >nul 2>&1
 if errorlevel 1 (

@@ -1,45 +1,90 @@
-import { useState } from "react";
-import IngestionPage from "./pages/IngestionPage";
+import { useEffect, useState } from "react";
+import ChatPage from "./pages/ChatPage";
+import ConceptsPage from "./pages/ConceptsPage";
 import HealthPage from "./pages/HealthPage";
+import IngestionPage from "./pages/IngestionPage";
+import LogsPage from "./pages/LogsPage";
+import Icon from "./components/Icon";
+import { useModel } from "./lib/model";
+import { useTheme } from "./theme";
 
-type Tab = "ingestion" | "health";
+type Tab = "chat" | "ingestion" | "logs" | "health" | "concepts";
 
-const NAV_ITEMS: { id: Tab; label: string }[] = [
-  { id: "ingestion", label: "Ingestion" },
-  { id: "health", label: "Health" },
+const NAV: { id: Tab; label: string; icon: string }[] = [
+  { id: "chat", label: "Ask", icon: "chat" },
+  { id: "ingestion", label: "Files", icon: "map" },
+  { id: "logs", label: "Logs", icon: "list" },
+  { id: "health", label: "Health", icon: "pulse" },
+  { id: "concepts", label: "Concepts", icon: "book" },
 ];
 
+const fromHash = (): Tab => {
+  const h = window.location.hash.replace("#", "") as Tab;
+  return NAV.some((n) => n.id === h) ? h : "chat";
+};
+
 export default function App() {
-  const [tab, setTab] = useState<Tab>("ingestion");
+  const [tab, setTab] = useState<Tab>(fromHash);
+  const { theme, toggle } = useTheme();
+  const { model, setModel, groups, loading } = useModel();
+
+  useEffect(() => {
+    const on = () => setTab(fromHash());
+    window.addEventListener("hashchange", on);
+    return () => window.removeEventListener("hashchange", on);
+  }, []);
+  const go = (t: Tab) => { window.location.hash = t; setTab(t); };
 
   return (
-    <div className="min-h-screen bg-gray-100 flex">
-      <aside className="w-56 shrink-0 bg-gray-900 text-white flex flex-col">
-        <div className="px-5 py-5">
-          <h1 className="text-lg font-semibold">RAG System</h1>
-          <p className="text-gray-400 text-xs mt-1">Personal Notes &amp; Project Docs</p>
+    <div className="min-h-screen bg-bg text-ink">
+      <header className="sticky top-0 z-20 bg-paper/90 backdrop-blur border-b border-line">
+        <div className="max-w-[1180px] mx-auto h-[60px] px-7 flex items-center gap-[30px]">
+          <div className="flex items-center gap-2.5 font-serif font-semibold text-[19px] tracking-tight">
+            <span className="w-[26px] h-[26px] rounded-lg bg-acc grid place-items-center">
+              <span className="w-[9px] h-[9px] rounded-full border-2 border-white" style={{ boxShadow: "6px -5px 0 -3px rgb(var(--c-paper))" }} />
+            </span>
+            RAG System
+          </div>
+          <nav className="flex h-full" aria-label="Main">
+            {NAV.map((n) => (
+              <button key={n.id} onClick={() => go(n.id)} aria-current={tab === n.id ? "page" : undefined}
+                className={`relative flex items-center gap-2 px-3.5 text-sm font-medium transition-colors ${tab === n.id ? "text-ink" : "text-soft hover:text-ink"}`}>
+                <Icon name={n.icon} />
+                <span className="max-md:hidden">{n.label}</span>
+                {tab === n.id && <span className="absolute left-3 right-3 -bottom-px h-0.5 bg-acc" />}
+              </button>
+            ))}
+          </nav>
+          <div className="flex-1" />
+          <label className="flex items-center gap-2 border border-line2 rounded-[9px] pl-3 pr-1.5 py-1.5 text-[13px] font-medium bg-paper" title="Which AI answers your questions">
+            <i className={`w-[7px] h-[7px] rounded-full ${model ? "bg-green-600" : "bg-dim"}`} />
+            <select value={model} onChange={(e) => setModel(e.target.value)} disabled={loading} aria-label="AI model"
+              className="bg-transparent border-0 outline-none text-[13px] font-medium max-w-[170px] text-ink cursor-pointer">
+              {!model && <option value="">{loading ? "Loading…" : "No model found"}</option>}
+              {groups.map((g) => (
+                <optgroup key={g.label} label={g.label}>
+                  {g.items.map((m) => <option key={m} value={m}>{m}</option>)}
+                </optgroup>
+              ))}
+            </select>
+          </label>
+          <button onClick={toggle} aria-label={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"} title={theme === "dark" ? "Light theme" : "Dark theme"}
+            className="w-9 h-9 rounded-[9px] border border-line2 bg-paper grid place-items-center text-soft hover:text-ink hover:bg-wash">
+            <Icon name={theme === "dark" ? "sun" : "moon"} />
+          </button>
         </div>
-        <nav className="flex-1 px-2 space-y-1">
-          {NAV_ITEMS.map((item) => (
-            <button
-              key={item.id}
-              onClick={() => setTab(item.id)}
-              className={`w-full text-left px-3 py-2 rounded text-sm font-medium ${
-                tab === item.id
-                  ? "bg-gray-800 text-white"
-                  : "text-gray-400 hover:bg-gray-800 hover:text-white"
-              }`}
-            >
-              {item.label}
-            </button>
-          ))}
-        </nav>
-      </aside>
+      </header>
 
-      <main className="flex-1 px-6 py-6 max-w-6xl min-w-0">
-        {tab === "ingestion" && <IngestionPage />}
-        {tab === "health" && <HealthPage />}
-      </main>
+      {tab === "chat" ? (
+        <ChatPage />
+      ) : (
+        <main className="max-w-[1180px] mx-auto px-7 pt-8 pb-16">
+          {tab === "ingestion" && <IngestionPage />}
+          {tab === "logs" && <LogsPage />}
+          {tab === "health" && <HealthPage />}
+          {tab === "concepts" && <ConceptsPage />}
+        </main>
+      )}
     </div>
   );
 }

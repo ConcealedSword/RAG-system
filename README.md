@@ -13,11 +13,31 @@ a checkpoint review after each one.
 See [Documents/README.md](Documents/README.md) for the full documentation
 index (architecture, manuals, blueprint, AI concepts, version/stage report).
 
-## Quickstart (Milestone 1)
+## Status
+
+**Version 1: all nine Build Plan milestones are built** and have been exercised
+against the live stack, including a real-browser walkthrough (see
+[Documents/version-stage-report.md](Documents/version-stage-report.md)). Final
+sign-off is pending. Open **http://localhost:3100**:
+
+| Page | What it does |
+|---|---|
+| Ask | Chat with your documents. A star map above the conversation shows which files each answer used; click any source to open the real document with the exact passage highlighted |
+| Files | The full star map of everything you've shared, plus choosing folders, approving new files and managing individual files |
+| Logs | Everything the system has done, searchable, with CSV export |
+| Health | One card per service with a real history of recent checks |
+| Concepts | Plain-English explanation of every idea behind the app |
+
+Light/dark mode and the choice of AI model are in the top bar. Plain-English usage guide:
+[Documents/manuals/using-the-app.md](Documents/manuals/using-the-app.md).
+
+## Quickstart
 
 Prerequisites:
 - Docker Desktop, with drive sharing enabled for the `M:` drive
-  (Settings → Resources → File sharing).
+  (Settings → Resources → File sharing). **`M:` is a VeraCrypt volume: unlock it
+  BEFORE starting Docker Desktop**, otherwise containers see empty folders and
+  crash (`launch.bat` now detects this and tells you).
 - Portable Ollama running and reachable at `http://localhost:11500`
   (see `M:\Personal Projects\Portable-Ollama`).
 

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Document, Page, pdfjs } from "react-pdf";
 import "react-pdf/dist/Page/AnnotationLayer.css";
@@ -28,6 +28,11 @@ export default function DocumentPreviewModal({
 }) {
   const [numPages, setNumPages] = useState<number | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
+  // Pages render asynchronously and change height as they do, so scrolling to
+  // the highlighted page must wait until every page above it has rendered —
+  // otherwise the view lands in the wrong place.
+  const [renderedPages, setRenderedPages] = useState<Set<number>>(new Set());
+  const hasScrolled = useRef(false);
 
   const highlightQuery = useQuery({
     queryKey: ["highlight", documentId, highlightTarget],
@@ -37,6 +42,13 @@ export default function DocumentPreviewModal({
 
   const highlightPage = highlightQuery.data?.page_or_slide_number ?? null;
   const bbox = highlightQuery.data?.bounding_box ?? null;
+
+  useEffect(() => {
+    if (hasScrolled.current || highlightPage == null) return;
+    for (let p = 1; p <= highlightPage; p++) if (!renderedPages.has(p)) return;
+    hasScrolled.current = true;
+    document.getElementById("highlighted-page")?.scrollIntoView({ block: "center" });
+  }, [renderedPages, highlightPage]);
 
   if (fileType === "image") {
     return (
@@ -64,13 +76,18 @@ export default function DocumentPreviewModal({
           return (
             <div
               key={pageNumber}
-              className={`relative mb-4 ${isHighlighted ? "ring-4 ring-yellow-400 rounded" : ""}`}
+              // Exactly page-width, so the overlay's percentage coordinates map onto the page itself.
+              style={{ width: PAGE_WIDTH }}
+              className={`relative mb-4 mx-auto ${isHighlighted ? "ring-4 ring-yellow-400 rounded" : ""}`}
               id={isHighlighted ? "highlighted-page" : undefined}
-              ref={(el) => {
-                if (isHighlighted && el) el.scrollIntoView({ block: "center" });
-              }}
             >
-              <Page pageNumber={pageNumber} width={PAGE_WIDTH} />
+              <Page
+                pageNumber={pageNumber}
+                width={PAGE_WIDTH}
+                onRenderSuccess={() =>
+                  setRenderedPages((prev) => (prev.has(pageNumber) ? prev : new Set(prev).add(pageNumber)))
+                }
+              />
               {isHighlighted && bbox && (
                 <div
                   className="absolute border-2 border-red-500 bg-red-500/20 pointer-events-none"

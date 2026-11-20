@@ -49,6 +49,7 @@ def run_react_retrieval(query: str, model: str, project_scope: str | None = None
     current_query = query
     trigger_reasoning = None
     final_chunks: list[dict] = []
+    possibly_incomplete = False
 
     for i in range(1, MAX_ITERATIONS + 1):
         chunks = retrieve(current_query, project_scope=project_scope, top_k=top_k)
@@ -56,6 +57,7 @@ def run_react_retrieval(query: str, model: str, project_scope: str | None = None
 
         is_last_allowed_iteration = i == MAX_ITERATIONS
         if is_last_allowed_iteration:
+            possibly_incomplete = i > 1
             sufficiency_judgment = "Max iterations reached; answering with best context found so far."
             iterations.append(
                 {
@@ -90,9 +92,10 @@ def run_react_retrieval(query: str, model: str, project_scope: str | None = None
 
         reformulated = judgment.get("reformulated_query")
         if not reformulated:
+            possibly_incomplete = True
             break
 
         trigger_reasoning = sufficiency_judgment
         current_query = reformulated
 
-    return {"final_chunks": final_chunks, "iterations": iterations}
+    return {"final_chunks": final_chunks, "iterations": iterations, "possibly_incomplete": possibly_incomplete}

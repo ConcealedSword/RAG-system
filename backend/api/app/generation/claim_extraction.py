@@ -1,7 +1,7 @@
 import json
 
 from .llm_client import chat
-from .prompting import build_claim_extraction_messages
+from .prompting import build_claim_extraction_messages, short_chunk_id
 
 
 def _parse_citations_json(raw: str) -> list[dict]:
@@ -26,15 +26,20 @@ def extract_citations(model: str, answer_text: str, chunks: list[dict]) -> list[
     """
     if not chunks:
         return []
-    result = chat(model, build_claim_extraction_messages(answer_text, chunks), think=False)
+    result = chat(model, build_claim_extraction_messages(answer_text, chunks), think=False, max_tokens=900)
     citations = _parse_citations_json(result["content"])
 
-    valid_chunk_ids = {c["chunk_id"] for c in chunks}
+    # Map the short ids the model saw ("c0", "c1", ...) back to real chunk ids.
+    real_id_of = {short_chunk_id(i): c["chunk_id"] for i, c in enumerate(chunks)}
     cleaned = []
     for c in citations:
         statement = c.get("statement")
         if not statement:
             continue
-        chunk_ids = [cid for cid in c.get("chunk_ids", []) if cid in valid_chunk_ids]
+        chunk_ids = []
+        for cid in c.get("chunk_ids", []):
+            real = real_id_of.get(str(cid).strip())
+            if real and real not in chunk_ids:
+                chunk_ids.append(real)
         cleaned.append({"statement": statement, "chunk_ids": chunk_ids})
     return cleaned

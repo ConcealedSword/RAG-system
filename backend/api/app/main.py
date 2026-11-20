@@ -7,13 +7,19 @@ from fastapi.middleware.cors import CORSMiddleware
 from minio import Minio
 from qdrant_client import QdrantClient
 
-from .routers import chat, images, ingestion, retrieval
+from . import health_monitor
+from .event_log import log_system_event
+from .routers import chat, images, ingestion, logs, map as map_router, retrieval, settings
 
 app = FastAPI(title="RAG System API")
 app.include_router(ingestion.router)
 app.include_router(retrieval.router)
 app.include_router(chat.router)
+app.include_router(chat.feedback_router)
 app.include_router(images.router)
+app.include_router(settings.router)
+app.include_router(logs.router)
+app.include_router(map_router.router)
 
 app.add_middleware(
     CORSMiddleware,
@@ -21,6 +27,12 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+@app.on_event("startup")
+def on_startup():
+    log_system_event("startup", "api", {"version": "v1.0"})
+    health_monitor.start()
 
 
 def _postgres_dsn() -> str:
@@ -91,6 +103,11 @@ def check_drive_mount() -> dict:
         return {"ok": True, "mount": target, "entry_count": len(entries)}
     except Exception as exc:
         return {"ok": False, "error": str(exc)}
+
+
+@app.get("/health/history")
+def health_history(limit: int = 40):
+    return health_monitor.history(limit)
 
 
 @app.get("/health")

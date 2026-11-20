@@ -4,6 +4,11 @@
 1. Docker Desktop installed and running.
 2. Drive sharing enabled for `M:` in Docker Desktop → Settings → Resources
    → File sharing (required for the bind mount in `docker-compose.yml`).
+   **`M:` is a VeraCrypt volume — unlock it before starting Docker Desktop.**
+   If it was unlocked afterwards, containers see empty folders (symptoms:
+   frontend "package.json not found", worker "No module named 'worker'"). Fix:
+   quit Docker Desktop fully, make sure `M:` is unlocked, start Docker Desktop,
+   run `launch.bat`. `launch.bat` now checks this up front.
 3. Portable Ollama running at `http://localhost:11500` — see
    `M:\Personal Projects\Portable-Ollama\README.md` (`launch.bat`).
 
