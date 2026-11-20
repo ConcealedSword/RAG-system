@@ -731,3 +731,8 @@ v1.1; approve (selectively) the 358 pending files.
 ## 2026-11-20 19:40 SGT — Renamed "Meridian" to "RAG System" in the app; pushed to GitHub
 - The in-app name (header, chat answers, "working…" line) is now "RAG System"; "Meridian" was only the design mock-up's label.
 - Committed everything (62 files) as `7470b81` and pushed branch `milestone5-6` to `origin` (github.com/ConcealedSword/RAG-system). Not merged to `main`.
+
+## 2026-11-20 20:10 SGT — Planned: switchable AI provider (no code changed)
+- User wants other people to run the system without the author's Portable Ollama: `.env` switch between normal Ollama, portable Ollama and OpenAI, key in a separate `.env.openai`.
+- Decisions: one switch only; OpenAI defaults gpt-4o-mini + text-embedding-3-small (1024-d); OpenAI-compatible base URL supported; mocked tests only (plus a self-test command for the user to run with their own key).
+- Plan written to `Documents/plans/ai-provider-switch-plan.md`. Awaiting user go-ahead to build.
