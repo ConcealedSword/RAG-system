@@ -727,3 +727,7 @@ v1.1; approve (selectively) the 358 pending files.
   stage report, in-app Concepts page.
 - Open: none blocking. Ideas noted: follow-up suggestions, per-folder map colours, selectable passages in the viewer.
 
+
+## 2026-11-20 19:40 SGT — Renamed "Meridian" to "RAG System" in the app; pushed to GitHub
+- The in-app name (header, chat answers, "working…" line) is now "RAG System"; "Meridian" was only the design mock-up's label.
+- Committed everything (62 files) as `7470b81` and pushed branch `milestone5-6` to `origin` (github.com/ConcealedSword/RAG-system). Not merged to `main`.
