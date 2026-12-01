@@ -9,7 +9,7 @@ flowchart LR
     end
 
     subgraph Compose["Docker Compose — rag-system"]
-        FE["frontend\n:3100"]
+        FE["frontend\n:3110"]
         API["api (FastAPI)\n:8100"]
         WORKER["ingestion-worker"]
         QD["qdrant\n:6333/6334"]

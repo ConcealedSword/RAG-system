@@ -528,14 +528,68 @@ def approve(body: ApproveRequest):
     if not jobs and not deleted_results:
         return {"jobs_submitted": 0, "results": [], "deleted_results": []}
 
-    worker_results = []
+    # Hand the jobs to the worker's background queue and return at once; the UI
+    # follows GET /ingestion/progress. (Waiting here for hundreds of files used
+    # to time out and left the page stuck on "Starting ingestion...".)
     if jobs:
-        resp = httpx.post(
-            f"{INGESTION_WORKER_URL}/internal/ingest",
-            json={"jobs": jobs},
-            timeout=600,
-        )
-        resp.raise_for_status()
-        worker_results = resp.json()["results"]
+        try:
+            resp = httpx.post(
+                f"{INGESTION_WORKER_URL}/internal/ingest_async",
+                json={"jobs": jobs},
+                timeout=60,
+            )
+            resp.raise_for_status()
+        except httpx.HTTPError as exc:
+            raise HTTPException(status_code=502, detail=f"Ingestion worker unreachable: {exc}")
 
-    return {"jobs_submitted": len(jobs), "results": worker_results, "deleted_results": deleted_results}
+    return {"jobs_submitted": len(jobs), "results": [], "deleted_results": deleted_results, "queued": bool(jobs)}
+
+
+class ReingestRequest(BaseModel):
+    document_ids: list[str]
+
+
+@router.post("/reingest")
+def reingest(body: ReingestRequest):
+    """Queue chosen documents for another read (used by the Re-ingest buttons).
+    Active/disabled documents are refreshed in place; failed ones are treated
+    like new files, exactly as a scan would offer them."""
+    if not body.document_ids:
+        raise HTTPException(status_code=400, detail="No documents given")
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT id, source_path, file_type, status FROM documents WHERE id = ANY(%s::uuid[])",
+                (body.document_ids,),
+            )
+            rows = cur.fetchall()
+        jobs = [
+            {
+                "source_path": r["source_path"],
+                "file_type": r["file_type"],
+                "document_id": str(r["id"]) if r["status"] in ("active", "disabled") else None,
+            }
+            for r in rows
+            if r["status"] != "removed"
+        ]
+        if not jobs:
+            raise HTTPException(status_code=400, detail="Nothing to re-ingest (removed or unknown documents)")
+        for j in jobs:
+            _log_event(conn, "approved", j["source_path"], {"kind": "reingest"})
+    try:
+        resp = httpx.post(f"{INGESTION_WORKER_URL}/internal/ingest_async", json={"jobs": jobs}, timeout=60)
+        resp.raise_for_status()
+    except httpx.HTTPError as exc:
+        raise HTTPException(status_code=502, detail=f"Ingestion worker unreachable: {exc}")
+    return {"queued": len(jobs)}
+
+
+@router.get("/progress")
+def ingestion_progress():
+    """Live progress of the worker's ingestion queue (for the progress bar)."""
+    try:
+        resp = httpx.get(f"{INGESTION_WORKER_URL}/internal/progress", timeout=10)
+        resp.raise_for_status()
+        return resp.json()
+    except httpx.HTTPError as exc:
+        raise HTTPException(status_code=502, detail=f"Ingestion worker unreachable: {exc}")

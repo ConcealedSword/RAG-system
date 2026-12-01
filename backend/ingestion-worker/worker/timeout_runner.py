@@ -35,21 +35,39 @@ def _extract_target(conn, file_type: str, container_path: str) -> None:
 def extract_with_timeout(file_type: str, container_path: str, timeout_seconds: int):
     """Runs the extractor in a separate process so a genuinely hung parse
     (e.g. a decompression-bomb or pathological file) can be killed outright
-    rather than just abandoned in a background thread."""
-    parent_conn, child_conn = multiprocessing.Pipe()
+    rather than just abandoned in a background thread.
+
+    The result is read from the pipe WHILE waiting. (Waiting for the process
+    to exit first deadlocks on any result bigger than the ~64 KB pipe buffer,
+    such as a picture or a large spreadsheet: the child blocks writing, the
+    parent blocks waiting, and the file is wrongly reported as timed out.)"""
+    parent_conn, child_conn = multiprocessing.Pipe(duplex=False)
     process = multiprocessing.Process(
         target=_extract_target, args=(child_conn, file_type, container_path)
     )
     process.start()
-    process.join(timeout_seconds)
+    child_conn.close()  # parent keeps only the read end, so a dead child gives EOF
 
-    if process.is_alive():
+    try:
+        if parent_conn.poll(timeout_seconds):
+            try:
+                status, payload = parent_conn.recv()
+            except EOFError:
+                status, payload = "error", f"extraction process exited with code {process.exitcode} and no result"
+            process.join(5)
+            if process.is_alive():
+                process.kill()
+                process.join()
+            return status, payload
+
+        # no result within the time limit
         process.terminate()
-        process.join()
+        process.join(5)
+        if process.is_alive():
+            # the child inherits the web server's SIGTERM handler, which does not
+            # exit it - hard kill so the worker never waits here forever
+            process.kill()
+            process.join()
         return "timeout", None
-
-    if parent_conn.poll():
-        status, payload = parent_conn.recv()
-        return status, payload
-
-    return "error", f"extraction process exited with code {process.exitcode} and no result"
+    finally:
+        parent_conn.close()

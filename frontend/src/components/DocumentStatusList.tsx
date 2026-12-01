@@ -1,10 +1,11 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   deleteDocument,
   disableDocument,
   enableDocument,
   listDocuments,
+  reingestDocuments,
   removeDocumentEmbeddings,
 } from "../api/ingestion";
 import type { DocumentStatus } from "../api/types";
@@ -32,7 +33,7 @@ const STATUS_FILTERS: (DocumentStatus | "all")[] = [
 const actionButtonBase =
   "px-2 py-1 rounded text-xs font-medium border disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap";
 
-export default function DocumentStatusList() {
+export default function DocumentStatusList({ forceFilter }: { forceFilter?: { status: DocumentStatus | "all"; nonce: number } }) {
   const queryClient = useQueryClient();
   const documentsQuery = useQuery({ queryKey: ["documents"], queryFn: listDocuments });
   const [actionError, setActionError] = useState<string | null>(null);
@@ -46,10 +47,16 @@ export default function DocumentStatusList() {
   } | null>(null);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<DocumentStatus | "all">("all");
+  // the page can ask for a filter (e.g. the "N files need a look" button -> failed only)
+  useEffect(() => {
+    if (forceFilter) { setStatusFilter(forceFilter.status); setSearch(""); }
+  }, [forceFilter?.nonce]);
+  // full paths are shown by default (wrapped); "Compact" shortens them with an ellipsis
   const [expandedCols, setExpandedCols] = useState<{ folder: boolean; file: boolean }>({
-    folder: false,
-    file: false,
+    folder: true,
+    file: true,
   });
+  const compact = !expandedCols.folder && !expandedCols.file;
   const toggleCol = (key: "folder" | "file") =>
     setExpandedCols((prev) => ({ ...prev, [key]: !prev[key] }));
 
@@ -84,6 +91,17 @@ export default function DocumentStatusList() {
   const removeMutation = useMutation({
     mutationFn: removeDocumentEmbeddings,
     onSuccess: invalidate,
+    onError: handleError,
+  });
+  const [queuedMsg, setQueuedMsg] = useState<string | null>(null);
+  const reingestMutation = useMutation({
+    mutationFn: reingestDocuments,
+    onSuccess: (r) => {
+      setActionError(null);
+      setQueuedMsg(`${r.queued} file${r.queued === 1 ? "" : "s"} queued. Progress is shown at the top of the page.`);
+      queryClient.invalidateQueries({ queryKey: ["ingest-progress"] });
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    },
     onError: handleError,
   });
   const deleteMutation = useMutation({
@@ -148,6 +166,24 @@ export default function DocumentStatusList() {
               </option>
             ))}
           </select>
+          <button
+            type="button"
+            onClick={() => setExpandedCols({ folder: compact, file: compact })}
+            className="text-xs px-2.5 py-1.5 rounded border border-gray-300 whitespace-nowrap"
+            title={compact ? "Show full folder paths and file names" : "Shorten long paths"}
+          >
+            {compact ? "Show full paths" : "Compact"}
+          </button>
+          {statusFilter === "failed" && filtered.length > 0 && (
+            <button
+              type="button"
+              disabled={reingestMutation.isPending}
+              onClick={() => reingestMutation.mutate(filtered.map((d) => d.id))}
+              className="text-xs px-2.5 py-1.5 rounded bg-amber-600 text-white font-semibold whitespace-nowrap disabled:opacity-50"
+            >
+              Re-ingest all failed ({filtered.length})
+            </button>
+          )}
           <span className="text-xs text-gray-500 whitespace-nowrap">
             {filtered.length} of {documentsQuery.data.length}
           </span>
@@ -158,6 +194,8 @@ export default function DocumentStatusList() {
       {documentsQuery.data && documentsQuery.data.length === 0 && (
         <p className="text-gray-500 text-sm">No documents ingested yet.</p>
       )}
+      {queuedMsg && <p className="text-sm text-green-700 mb-2">{queuedMsg}</p>}
+
       {documentsQuery.data && documentsQuery.data.length > 0 && filtered.length === 0 && (
         <p className="text-gray-500 text-sm">No documents match this search/filter.</p>
       )}
@@ -173,7 +211,7 @@ export default function DocumentStatusList() {
                   <span
                     className="absolute right-0 top-0 h-full w-2 cursor-col-resize hover:bg-blue-200"
                     onDoubleClick={() => toggleCol("folder")}
-                    title="Double-click to expand/collapse"
+                    title="Double-click to expand/collapse this column"
                   />
                 </th>
                 <th className="px-2 py-1.5 relative select-none">
@@ -181,7 +219,7 @@ export default function DocumentStatusList() {
                   <span
                     className="absolute right-0 top-0 h-full w-2 cursor-col-resize hover:bg-blue-200"
                     onDoubleClick={() => toggleCol("file")}
-                    title="Double-click to expand/collapse"
+                    title="Double-click to expand/collapse this column"
                   />
                 </th>
                 <th className="px-2 py-1.5">Type</th>
@@ -199,19 +237,19 @@ export default function DocumentStatusList() {
                   <tr key={doc.id} className="border-t border-gray-100 align-top">
                     <td className="px-2 py-1.5 text-xs text-gray-400">{index + 1}</td>
                     <td
-                      className={`px-2 py-1.5 font-mono text-xs text-gray-500 whitespace-nowrap ${
-                        expandedCols.folder ? "" : "overflow-hidden text-ellipsis"
+                      className={`px-2 py-1.5 font-mono text-xs text-gray-500 ${
+                        expandedCols.folder ? "whitespace-normal break-all" : "whitespace-nowrap overflow-hidden text-ellipsis"
                       }`}
-                      style={expandedCols.folder ? undefined : { maxWidth: 180 }}
+                      style={expandedCols.folder ? { minWidth: 220, maxWidth: 340 } : { maxWidth: 180 }}
                       title={folder}
                     >
                       {folder}
                     </td>
                     <td
-                      className={`px-2 py-1.5 font-mono text-xs text-gray-800 whitespace-nowrap ${
-                        expandedCols.file ? "" : "overflow-hidden text-ellipsis"
+                      className={`px-2 py-1.5 font-mono text-xs text-gray-800 ${
+                        expandedCols.file ? "whitespace-normal break-all" : "whitespace-nowrap overflow-hidden text-ellipsis"
                       }`}
-                      style={expandedCols.file ? undefined : { maxWidth: 200 }}
+                      style={expandedCols.file ? { minWidth: 200, maxWidth: 320 } : { maxWidth: 200 }}
                       title={name}
                     >
                       {name}
@@ -277,6 +315,16 @@ export default function DocumentStatusList() {
                             onClick={() => enableMutation.mutate(doc.id)}
                           >
                             Enable
+                          </button>
+                        )}
+                        {(doc.status === "failed" || doc.status === "active" || doc.status === "disabled") && (
+                          <button
+                            className={`${actionButtonBase} border-teal-400 text-teal-700 hover:bg-teal-50`}
+                            disabled={disabledForRow || reingestMutation.isPending}
+                            title={doc.status === "failed" ? "Try reading this file again" : "Read this file again and replace its stored passages"}
+                            onClick={() => reingestMutation.mutate([doc.id])}
+                          >
+                            {doc.status === "failed" ? "Re-ingest" : "Re-read"}
                           </button>
                         )}
                         {doc.status !== "removed" && (

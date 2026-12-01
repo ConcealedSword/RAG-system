@@ -1,0 +1,42 @@
+# RAG System — Database changes (run by the user, not by Claude)
+
+## 2026-11-30 — Fix paths of 2 moved documents
+
+**Why:** the folder `M:\Personal Projects\Local Ollama Github` was moved to
+`M:\Personal Projects\Insta Github Interesting Projects\Local Ollama Github`.
+Two ingested documents therefore show status `missing`. Both files were found
+at the new location and matched by SHA-256 content hash, so the existing
+chunks and vectors are still valid. Qdrant payloads hold only `document_id`,
+so nothing in Qdrant needs to change.
+
+**Status: APPLIED 2026-11-30** at the user's request, after backup `20261130T064742Z`.
+Both statements returned `UPDATE 1`, committed, and both documents are `active`.
+
+**Before running:** take a backup (`docker compose run --rm backup /scripts/backup.sh`).
+
+```sql
+BEGIN;
+
+UPDATE documents
+SET source_path = 'M:\Personal Projects\Insta Github Interesting Projects\Local Ollama Github\local-hermes-portable\llama\CachyLLama\docs\development\llama-star\idea-arch.pdf',
+    status = 'active'
+WHERE source_path = 'M:\Personal Projects\Local Ollama Github\local-hermes-portable\llama\CachyLLama\docs\development\llama-star\idea-arch.pdf'
+  AND status = 'missing';
+
+UPDATE documents
+SET source_path = 'M:\Personal Projects\Insta Github Interesting Projects\Local Ollama Github\local-hermes-portable\llama\CachyLLama\tools\ui\tests\stories\fixtures\assets\example.pdf',
+    status = 'active'
+WHERE source_path = 'M:\Personal Projects\Local Ollama Github\local-hermes-portable\llama\CachyLLama\tools\ui\tests\stories\fixtures\assets\example.pdf'
+  AND status = 'missing';
+
+-- Expect: UPDATE 1 twice. If not, ROLLBACK instead of COMMIT.
+SELECT source_path, status FROM documents WHERE source_path LIKE '%Insta Github%';
+
+COMMIT;
+```
+
+Run with:
+`docker exec -i rag-postgres psql -U rag -d rag < this-sql.sql`
+(or paste into `docker exec -it rag-postgres psql -U rag -d rag`).
+
+**Not changed:** `ingestion_events.file_path` keeps the old path (it is history).

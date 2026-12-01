@@ -2,7 +2,7 @@ import os
 
 import httpx
 import psycopg
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from minio import Minio
 from qdrant_client import QdrantClient
@@ -108,6 +108,37 @@ def check_drive_mount() -> dict:
 @app.get("/health/history")
 def health_history(limit: int = 40):
     return health_monitor.history(limit)
+
+
+RESTARTABLE = {
+    "postgres": "rag-postgres",
+    "qdrant": "rag-qdrant",
+    "blob_store": "rag-blob-store",
+    "ollama": "portable-ollama",
+}
+
+
+@app.post("/health/restart/{service}")
+def restart_service(service: str):
+    """Restart one service container via the controller (allow-listed)."""
+    import httpx
+
+    container = RESTARTABLE.get(service)
+    if container is None:
+        raise HTTPException(status_code=404, detail=f"'{service}' cannot be restarted from here")
+    url = os.environ.get("CONTROLLER_URL", "http://controller:8000")
+    try:
+        resp = httpx.post(f"{url}/restart/{container}", timeout=150)
+    except httpx.HTTPError as exc:
+        raise HTTPException(status_code=502, detail=f"Restart helper unreachable: {exc}")
+    if resp.status_code != 200:
+        try:
+            detail = resp.json().get("detail", resp.text)
+        except Exception:
+            detail = resp.text
+        raise HTTPException(status_code=502, detail=str(detail))
+    log_system_event("other", "api", {"action": "service_restarted", "service": service, "container": container})
+    return {"restarted": service, "container": container}
 
 
 @app.get("/health")

@@ -18,7 +18,7 @@ index (architecture, manuals, blueprint, AI concepts, version/stage report).
 **Version 1: all nine Build Plan milestones are built** and have been exercised
 against the live stack, including a real-browser walkthrough (see
 [Documents/version-stage-report.md](Documents/version-stage-report.md)). Final
-sign-off is pending. Open **http://localhost:3100**:
+signed off on 2026-11-30. Open **http://localhost:3110**:
 
 | Page | What it does |
 |---|---|
@@ -95,7 +95,7 @@ untars the MinIO data back into the `blob-data` volume (briefly stopping
 `blob-store` while it does).
 
 Services (see `M:\Personal Projects\PORTS.md` for the full port registry):
-- Frontend: http://localhost:3100
+- Frontend: http://localhost:3110
 - API health check: http://localhost:8100/health
 - Qdrant: http://localhost:6333
 - Postgres: localhost:5442

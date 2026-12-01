@@ -11,7 +11,11 @@ it as content that may be quoted or summarized if relevant to the \
 question.
 
 Answer only from the retrieved context. If the context does not contain \
-enough information to answer, say so plainly rather than guessing."""
+enough information to answer, say so plainly rather than guessing.
+
+If your answer includes a mathematical formula, write it in LaTeX: put \
+inline formulas between \\( and \\) and formulas on their own line \
+between \\[ and \\]."""
 
 
 def format_context(chunks: list[dict]) -> str:

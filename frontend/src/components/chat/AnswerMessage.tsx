@@ -3,6 +3,7 @@ import { useMutation } from "@tanstack/react-query";
 import { AnswerPayload, imageUrl, submitFeedback } from "../../api/chat";
 import { Block, Seg, buildBlocks, citedDocOrder } from "../../lib/answerText";
 import Icon from "../Icon";
+import MathText from "../MathText";
 
 export const baseName = (p: string) => p.split(/[\\/]/).pop() ?? p;
 const shortFile = (n: string) => n.replace(/\.(docx|pdf|pptx|csv|xlsx|png|jpg|jpeg|md|txt)$/i, "");
@@ -24,6 +25,7 @@ function Segs({ segs, docNo, onCite, onHover }: { segs: Seg[]; docNo: Record<str
         s.t === "text" ? <span key={i}>{s.v}</span>
         : s.t === "code" ? <code key={i}>{s.v}</code>
         : s.t === "bold" ? <strong key={i}>{s.v}</strong>
+        : s.t === "math" ? <MathText key={i} tex={s.v} />
         : (
           <span key={i}>
             {s.docs.map((d) => (
@@ -92,6 +94,7 @@ export default function AnswerMessage({ turn, current, isLast, onShowMap, onOpen
         <div className="prose-ans">
           {blocks.map((b, i) =>
             b.k === "pre" ? <pre key={i}><code>{b.v}</code></pre>
+            : b.k === "math" ? <MathText key={i} tex={b.v} display />
             : b.k === "ul" ? <ul key={i}>{b.items.map((it, j) => <li key={j}><Segs segs={it} docNo={docNo} onCite={(d) => openDoc(d)} onHover={onHover} /></li>)}</ul>
             : <p key={i}><Segs segs={b.segs} docNo={docNo} onCite={(d) => openDoc(d)} onHover={onHover} /></p>
           )}

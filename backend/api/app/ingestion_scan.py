@@ -34,13 +34,31 @@ def compute_content_hash(container_path: str) -> str:
     return hasher.hexdigest()
 
 
+NOISE_DIR_NAMES = {
+    "node_modules", ".git", ".venv", "venv", "env", "site-packages", "__pycache__",
+    ".cache", ".next", ".idea", ".vscode", "dist", "build", "$recycle.bin",
+    "system volume information",
+}
+
+
+def _is_noise_dir(parent: str, name: str) -> bool:
+    if name.lower() in NOISE_DIR_NAMES:
+        return True
+    full = os.path.join(parent, name)
+    # a virtualenv or bundled Python install: its files are not "your documents"
+    return os.path.exists(os.path.join(full, "pyvenv.cfg")) or os.path.exists(os.path.join(full, "python.exe"))
+
+
 def _walk_supported_files(container_path: str):
     if os.path.isfile(container_path):
         ext = os.path.splitext(container_path)[1].lower()
         if ext in SUPPORTED_EXTENSIONS:
             yield container_path
         return
-    for root, _dirs, files in os.walk(container_path):
+    for root, dirs, files in os.walk(container_path):
+        # Skip dependency/build/system folders (node_modules, .git, venvs,
+        # bundled Pythons, ...) so scanning a whole drive stays meaningful.
+        dirs[:] = [d for d in dirs if not _is_noise_dir(root, d)]
         for name in files:
             ext = os.path.splitext(name)[1].lower()
             if ext in SUPPORTED_EXTENSIONS:

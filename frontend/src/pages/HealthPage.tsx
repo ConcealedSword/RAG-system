@@ -1,4 +1,5 @@
-import { useQuery } from "@tanstack/react-query";
+import { useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiFetch } from "../api/client";
 import { HealthPoint, getHealthHistory } from "../api/map";
 
@@ -16,6 +17,8 @@ const SERVICES: { key: keyof Omit<HealthResponse, "overall_ok">; name: string; d
   { key: "drive_mount", name: "Documents drive", detail: (h) => `Shared folder · ${h.drive_mount.entry_count ?? 0} items` },
 ];
 const SLOTS = 40;
+/** services the restart helper is allowed to restart (the drive is not a container) */
+const RESTARTABLE = new Set(["postgres", "qdrant", "blob_store", "ollama"]);
 
 function Bars({ points }: { points: HealthPoint[] }) {
   const max = Math.max(60, ...points.map((p) => p.ms ?? 0));
@@ -35,7 +38,34 @@ function Bars({ points }: { points: HealthPoint[] }) {
 export default function HealthPage() {
   const health = useQuery({ queryKey: ["health"], queryFn: () => apiFetch<HealthResponse>("/health"), refetchInterval: 30000 });
   const hist = useQuery({ queryKey: ["health-history"], queryFn: () => getHealthHistory(SLOTS), refetchInterval: 30000 });
+  const qc = useQueryClient();
+  const [restarting, setRestarting] = useState<Record<string, boolean>>({});
+  const [restartMsg, setRestartMsg] = useState<Record<string, string>>({});
   const h = health.data;
+
+  const restart = async (key: string, name: string, running: boolean) => {
+    if (running && !window.confirm(`${name} looks healthy. Restart it anyway?`)) return;
+    setRestarting((r) => ({ ...r, [key]: true }));
+    setRestartMsg((m) => ({ ...m, [key]: "" }));
+    try {
+      await apiFetch(`/health/restart/${key}`, { method: "POST" });
+      // poll until it answers again (up to ~90 s), then refresh the cards
+      for (let i = 0; i < 30; i++) {
+        await new Promise((res) => setTimeout(res, 3000));
+        try {
+          const fresh = await apiFetch<HealthResponse>("/health");
+          qc.setQueryData(["health"], fresh);
+          if ((fresh[key as keyof HealthResponse] as Check).ok) break;
+        } catch { /* API may be busy; keep waiting */ }
+      }
+      qc.invalidateQueries({ queryKey: ["health-history"] });
+      setRestartMsg((m) => ({ ...m, [key]: "Restarted." }));
+    } catch (e) {
+      setRestartMsg((m) => ({ ...m, [key]: `Couldn’t restart: ${(e as Error).message}` }));
+    } finally {
+      setRestarting((r) => ({ ...r, [key]: false }));
+    }
+  };
   const interval = hist.data?.interval_seconds ?? 60;
 
   return (
@@ -60,6 +90,15 @@ export default function HealthPage() {
                 </span>
               </h3>
               <p className="mt-0.5 mb-3.5 text-soft text-[13.5px]">{h ? s.detail(h) : "…"}{c && !c.ok && c.error ? ` · ${String(c.error).slice(0, 70)}` : ""}</p>
+              {RESTARTABLE.has(s.key) && (
+                <div className="mb-3 flex items-center gap-3">
+                  <button onClick={() => restart(s.key, s.name, !!c?.ok)} disabled={!!restarting[s.key] || !c}
+                    className={`h-8 px-3.5 rounded-[9px] text-[13px] font-semibold border disabled:opacity-60 ${c && !c.ok ? "bg-red-600 border-red-600 text-white" : "bg-paper border-line2 text-soft hover:text-ink"}`}>
+                    {restarting[s.key] ? "Restarting…" : "Restart"}
+                  </button>
+                  {restartMsg[s.key] && <span className={`text-xs ${restartMsg[s.key].startsWith("Couldn") ? "text-red-600" : "text-soft"}`}>{restartMsg[s.key]}</span>}
+                </div>
+              )}
               <Bars points={points} />
               <div className="flex justify-between text-[12.5px] text-soft mt-2.5">
                 <span>{points.length ? `Last ${points.length} checks · ${passed === points.length ? "all passed" : `${points.length - passed} failed`}` : "Collecting history…"}</span>

@@ -16,6 +16,15 @@ if errorlevel 1 (
     exit /b 1
 )
 
+echo Making sure required Docker images are available ^(local, saved copy, or download^) ...
+call "%~dp0..\docker-images\ensure-images.bat" python:3.11-slim node:20-slim postgres:16-alpine qdrant/qdrant:v1.18.2 bitnamilegacy/minio:2025.7.23
+if errorlevel 1 (
+    echo [ERROR] A required Docker image could not be loaded or downloaded.
+    echo Check your internet connection, or run docker-images\save-images.ps1 on a PC that has the images.
+    pause
+    exit /b 1
+)
+
 echo Checking Docker can see the project files ^(M: drive^) ...
 docker run --rm --entrypoint test -v "%~dp0frontend:/x" postgres:16-alpine -f /x/package.json >nul 2>&1
 if errorlevel 1 (
@@ -57,16 +66,28 @@ for /l %%i in (1,1,30) do (
     )
 )
 
+set "RESTORE_TS="
+if not "%API_READY%"=="1" goto after_recover
+if not exist "C:\Program Files\Git\bin\bash.exe" goto after_recover
+for /f "tokens=2 delims==" %%t in ('"C:\Program Files\Git\bin\bash.exe" -lc "./backend/backup-service/backup_scripts/auto-recover.sh" 2^>nul') do set "RESTORE_TS=%%t"
+if not defined RESTORE_TS goto after_recover
+echo.
+echo [WARNING] The database is EMPTY, but backup !RESTORE_TS! contains your data.
+choice /c YN /m "Restore it now"
+if errorlevel 2 goto after_recover
+echo yes| "C:\Program Files\Git\bin\bash.exe" -lc "./backend/backup-service/backup_scripts/restore.sh !RESTORE_TS!"
+docker compose restart api ingestion-worker
+:after_recover
+
 echo.
 if "%API_READY%"=="1" (
     echo ============================================
     echo  RAG System is up.
-    echo    Frontend : http://localhost:3100
+    echo    Frontend : http://localhost:3110
     echo    API      : http://localhost:8100/health
-    echo    Qdrant   : http://localhost:6333/dashboard
-    echo    MinIO    : http://localhost:9101
+    echo    Qdrant   : http://localhost:6433/dashboard
     echo ============================================
-    start "" http://localhost:3100
+    start "" http://localhost:3110
 ) else (
     echo [WARNING] API did not report healthy within the wait window.
     echo Check status with: docker compose ps
@@ -93,7 +114,7 @@ docker compose logs -f
 goto menu
 
 :do_open
-start "" http://localhost:3100
+start "" http://localhost:3110
 goto menu
 
 :do_stop

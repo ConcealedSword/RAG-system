@@ -4,6 +4,8 @@ import { AnswerPayload, askQuestion, deleteConversation, getConversation, listCo
 import { getMap } from "../api/map";
 import AnswerMessage, { baseName } from "../components/chat/AnswerMessage";
 import ChatSidebar from "../components/chat/ChatSidebar";
+import FolderFilterButton from "../components/FolderFilterButton";
+import { useFolderFilter } from "../lib/folderFilter";
 import DocViewer, { ViewerTab, ViewerTarget } from "../components/chat/DocViewer";
 import Icon from "../components/Icon";
 import StarMap, { StarMapHandle } from "../components/StarMap";
@@ -46,6 +48,7 @@ export default function ChatPage() {
   const [error, setError] = useState<string | null>(null);
   const [viewer, setViewer] = useState<{ target: ViewerTarget; queryId: string } | null>(null);
   const [mapHidden, setMapHidden] = useState(false);
+  const [chatsOpen, setChatsOpen] = useState(false);
   const [hulls, setHulls] = useState(true);
   const [input, setInput] = useState("");
   const mapRef = useRef<StarMapHandle>(null);
@@ -59,8 +62,16 @@ export default function ChatPage() {
 
   const curTurn = turns.find((t) => t.query_id === curId) ?? null;
   const mapState = useMemo(() => (curTurn ? mapStateOf(curTurn) : {}), [curTurn]);
+  // folder filter for the map; files the current answer used always stay visible
+  const mapFilter = useFolderFilter(docs, Object.keys(mapState));
 
   useEffect(() => { threadRef.current?.scrollTo({ top: threadRef.current.scrollHeight }); }, [turns.length, pending]);
+  useEffect(() => {
+    if (!chatsOpen) return;
+    const onKey = (e: globalThis.KeyboardEvent) => { if (e.key === "Escape") setChatsOpen(false); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [chatsOpen]);
   useEffect(() => {
     const onKey = (e: globalThis.KeyboardEvent) => { if (e.key === "Escape") setViewer(null); };
     window.addEventListener("keydown", onKey);
@@ -157,13 +168,22 @@ export default function ChatPage() {
 
   return (
     <div className={`fixed left-0 right-0 top-[61px] bottom-0 bg-bg z-[5] chatgrid ${viewer ? "vo" : ""}`}>
-      <ChatSidebar items={convsQ.data ?? []} activeId={turns.length ? conversationId : null} disabled={ask.isPending} onNew={newChat} onOpen={openConversation} onDelete={removeConversation} />
+      {chatsOpen && <div className="chat-backdrop" onClick={() => setChatsOpen(false)} aria-hidden="true" />}
+      <ChatSidebar open={chatsOpen} items={convsQ.data ?? []} activeId={turns.length ? conversationId : null} disabled={ask.isPending}
+        onNew={() => { newChat(); setChatsOpen(false); }} onOpen={(id) => { openConversation(id); setChatsOpen(false); }} onDelete={removeConversation} />
 
-      <div className="flex flex-col min-w-0 min-h-0 relative">
+      <div className="chat-main flex flex-col min-w-0 min-h-0 relative">
+        {/* small screens only: the chats list lives in a drawer */}
+        <div className="chats-toggle flex-none px-5 pt-3">
+          <button onClick={() => setChatsOpen((o) => !o)} aria-expanded={chatsOpen} aria-label="Show chats"
+            className="h-9 px-3.5 rounded-[10px] border border-line2 bg-paper flex items-center gap-2 text-[13.5px] font-semibold shadow-card">
+            <Icon name="list" className="w-4 h-4" />Chats
+          </button>
+        </div>
         {/* ---------- map band ---------- */}
         <div className={`relative flex-none rounded-2xl border border-line bg-paper shadow-card overflow-hidden transition-[height,margin,border-width] duration-300 ${viewer ? "mx-3.5" : "mx-5"} ${mapHidden ? "h-0 mt-0 border-0 shadow-none" : "h-[240px] mt-3.5"}`}>
           {docs.length > 0 ? (
-            <StarMap ref={mapRef} docs={docs} state={mapState} layout="wide" showQuery={!!curTurn} pendingCount={mapQ.data?.pending.count ?? 0} hulls={hulls} onSelect={onMapSelect} />
+            <StarMap ref={mapRef} docs={mapFilter.visible} state={mapState} layout="wide" showQuery={!!curTurn} pendingCount={mapQ.data?.pending.count ?? 0} hulls={hulls} onSelect={onMapSelect} />
           ) : (
             <div className="absolute inset-0 grid place-items-center text-sm text-soft">{mapQ.isLoading ? "Drawing your map…" : "Add and approve some files to see them on the map."}</div>
           )}
@@ -178,6 +198,7 @@ export default function ChatPage() {
             <span><i className="inline-block w-2 h-2 rounded-full mr-1.5" style={{ background: "var(--m-idle)" }} />Other files</span>
           </div>
           <div className="absolute right-4 bottom-3.5 z-[3] flex gap-2 items-center">
+            <FolderFilterButton folders={mapFilter.folders} hidden={mapFilter.hidden} onChange={mapFilter.setHidden} />
             <button onClick={() => setHulls((h) => !h)} className={`h-8 px-3 rounded-[9px] border border-line2 bg-paper flex items-center gap-1.5 text-[13px] font-medium shadow-card ${hulls ? "text-ink" : "text-soft"}`}><Icon name="layers" className="w-4 h-4" />Folders</button>
             <button onClick={() => mapRef.current?.zoomBy(1 / 1.3)} aria-label="Zoom in" className="w-8 h-8 rounded-[9px] border border-line2 bg-paper grid place-items-center text-soft hover:text-ink shadow-card"><Icon name="plus" className="w-4 h-4" /></button>
             <button onClick={() => mapRef.current?.zoomBy(1.3)} aria-label="Zoom out" className="w-8 h-8 rounded-[9px] border border-line2 bg-paper grid place-items-center text-soft hover:text-ink shadow-card"><Icon name="minus" className="w-4 h-4" /></button>

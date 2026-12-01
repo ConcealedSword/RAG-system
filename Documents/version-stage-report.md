@@ -4,7 +4,7 @@ Tracks what's been built, per milestone, and why — distinct from
 [notes-rag-version-history.md](notes-rag-version-history.md), which tracks
 revisions to the *spec documents themselves*.
 
-## Milestone 1 — Infrastructure skeleton — built, verified, awaiting user sign-off (2026-08-22)
+## Milestone 1 — Infrastructure skeleton — built, verified, SIGNED OFF by the user (2026-11-30)
 
 **Built:**
 - `docker-compose.yml` wiring six services: `frontend`, `api`, `qdrant`,
@@ -46,7 +46,7 @@ Milestone 1 is infra + connectivity only, per the Build Plan.
   listing real sibling project folders (AI Notes, Job Search Engine, etc.).
 - `ingestion-worker` logged a `startup` row to `system_events` with the
   same bind-mount listing, confirming visibility inside that container too.
-- Frontend (http://localhost:3100) responds 200 and renders the live
+- Frontend (http://localhost:3110) responds 200 and renders the live
   `/health` JSON.
 
 **Awaiting user confirmation of the checkpoint before proceeding to
@@ -183,7 +183,7 @@ wired via a `QueryClientProvider`. (`react-pdf` deliberately not added yet
 **Verified against the updated Milestone 2 checkpoint — from the actual
 UI, not API calls:** no `chromium-cli` available in this environment, so
 set up Playwright (`npx playwright install chromium`) and drove a real
-headless-Chromium session against http://localhost:3100 (the running
+headless-Chromium session against http://localhost:3110 (the running
 frontend container). Confirmed:
 - Registered Paths listed the 3 existing paths correctly.
 - Typed a new path (`Jarvis/Documents/Project Plan`, a real folder with
@@ -913,7 +913,7 @@ path register/remove events, VLM switch/re-read events, backup events
 search ("banner.png"), kind filters with counts, a question's full trace modal
 (opens sources too), CSV export (header + rows), and bad-input errors (400s).
 
-## Milestone 9 — End-to-end review — completed; awaiting your sign-off (2026-11-20)
+## Milestone 9 — End-to-end review — completed, SIGNED OFF by the user (2026-11-30)
 
 **Walkthrough, in a real browser (headless Chrome driven by a script), against
 the live stack — all steps passed:** open app -> dark mode on, persisted across
@@ -969,8 +969,8 @@ browser"). Doing so found and fixed three real bugs:
 answers or a progress indicator per stage, (3) faithfulness scoring, (4) in-page
 highlighting for text, (5) tune the sufficiency prompt.
 
-**Final sign-off is yours** — everything in the Build Plan is built and has
-been exercised; nothing is marked "signed off" on your behalf.
+**Final sign-off given by the user on 2026-11-30** — version 1 is complete. Items still
+not built are listed above under the deferred-items decision and on the Concepts page.
 
 ## Final addition — Concepts page — built, verified (2026-11-20)
 

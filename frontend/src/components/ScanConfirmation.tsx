@@ -51,6 +51,7 @@ export default function ScanConfirmation() {
     onSuccess: (result) => {
       setApproveResult(result);
       queryClient.invalidateQueries({ queryKey: ["documents"] });
+      queryClient.invalidateQueries({ queryKey: ["ingest-progress"] });
     },
   });
 

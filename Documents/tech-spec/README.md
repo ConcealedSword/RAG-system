@@ -18,7 +18,7 @@ kept separate so the original spec stays untouched as a reference.
 - Drive bind-mount source path resolved to `M:\Personal Projects` (per user
   instruction), mounted read-only at `/mnt/drive` in `api` and
   `ingestion-worker`.
-- Ports allocated (see `M:\Personal Projects\PORTS.md`): frontend 3100, api
+- Ports allocated (see `M:\Personal Projects\PORTS.md`): frontend 3110, api
   8100, qdrant 6333/6334, postgres 5442, blob-store 9100/9101.
 
 ## Deviations and additions found while building Milestones 7-9

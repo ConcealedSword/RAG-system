@@ -1,4 +1,6 @@
 import { useMemo, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { getVlmSettings, listModels } from "../api/chat";
 
 interface Concept {
   name: string;
@@ -8,6 +10,8 @@ interface Concept {
   where: string;
   /** Names, numbers and tools, shown only when "Show technical details" is on. */
   technical: string;
+  /** The actual models/tools behind this item. `live` fills the list from what is installed right now. */
+  models?: { items?: string[]; live?: "chat" | "vision"; note?: string };
 }
 
 interface Group {
@@ -151,6 +155,145 @@ const GROUPS: Group[] = [
     ],
   },
   {
+    title: "The models",
+    blurb: "Every model the app uses, and what each one is for.",
+    concepts: [
+      {
+        name: "Answer-writing model (chat model)",
+        models: { live: "chat", note: "Installed here right now. The one you pick in the top bar is used for answers, citations, the sufficiency check and chat summaries." },
+        plain:
+          "The AI that reads the passages the app found and writes your answer. It also does the supporting jobs: deciding whether enough was found, linking each statement to its source, and summarising older messages in a long chat. You choose it from the drop-down in the top bar.",
+        where: "Top bar → model drop-down. Only models installed in your Ollama appear.",
+        technical:
+          "Any installed Ollama chat model works. Reasoning models named in the spec (deepseek-r1 14b/32b, qwq:32b, qwen3 14b/32b, phi4-reasoning) are preferred and can show their thinking; others such as qwen2.5 or llama3.2 work without a thinking trace. Embedding-only and vision-only models are hidden from the picker. Larger models are usually more accurate but slower.",
+      },
+      {
+        name: "Meaning model (embeddings): bge-m3",
+        models: { items: ["bge-m3"], note: "nomic-embed-text is also installed but not used by this app." },
+        plain:
+          "Turns every passage, and every question, into a list of numbers that captures its meaning. Passages whose numbers are close have similar meaning, which is how the app finds the right passage even when you use different words.",
+        where: "Behind every question, and in the positions of the stars on the map.",
+        technical:
+          "BAAI bge-m3 via Ollama, 1024-dimensional vectors stored in the Qdrant `chunks` collection. Changing this model means re-ingesting everything, because old and new vectors are not comparable.",
+      },
+      {
+        name: "Picture-reading model (vision model)",
+        models: { live: "vision", note: "Any installed vision model can be chosen on the Ingestion page." },
+        plain:
+          "Looks at each picture in your files and writes a short description, so pictures can be found by a text question. You can switch it on the Ingestion page; the app then offers to re-read your pictures.",
+        where: "Ingestion page → picture-reading AI picker.",
+        technical:
+          "Default minicpm-v (any Ollama vision model works). Its caption is stored as an image_caption chunk and embedded like any other passage. Caption quality depends directly on this model, and a wrong caption makes the picture hard to find.",
+      },
+      {
+        name: "Picture fingerprint model: CLIP",
+        models: { items: ["clip-ViT-B-32"] },
+        plain:
+          "Gives each picture a visual fingerprint. The fingerprints are stored, but today pictures are found through their written descriptions, not through the fingerprint.",
+        where: "Not visible yet. It is stored for a future picture-search feature.",
+        technical: "clip-ViT-B-32 vectors in the Qdrant `images` collection. Retrieval does not query this collection yet.",
+      },
+      {
+        name: "Reading tools (not AI models)",
+        models: { items: ["pdfplumber", "PyMuPDF", "python-docx", "python-pptx", "openpyxl / CSV readers", "PaddleOCR (text in pictures and scans)"] },
+        plain:
+          "Ordinary software that pulls text, tables and pictures out of each file type before any AI sees it. Scanned pages and pictures with text go through text recognition (OCR).",
+        where: "Ingestion page → View chunks shows what was extracted.",
+        technical:
+          "PDF text and tables: pdfplumber and PyMuPDF. Word: python-docx. PowerPoint: python-pptx. Excel and CSV: row and table extractors. OCR: PaddleOCR. Markdown and text: direct read.",
+      },
+      {
+        name: "Keyword search and the merge (not AI models)",
+        models: { items: ["BM25 (rank-bm25)", "Reciprocal Rank Fusion, k = 60"] },
+        plain:
+          "A classic keyword search runs alongside the meaning search, and the two ranked lists are merged. Keyword search is good at exact names and numbers; meaning search is good at paraphrases.",
+        where: "Chat → Sources used shows the merged ranking.",
+        technical: "BM25 (rank-bm25) plus vector search, fused with Reciprocal Rank Fusion (k = 60); top 10 passages go to the answer model.",
+      },
+    ],
+  },
+  {
+    title: "Measuring accuracy",
+    blurb:
+      "How you can tell whether the output is right, and whether the input was read correctly. Each item says whether the app does it today. Honest summary: you can check any answer by hand through its sources, and your thumbs-up/down is recorded, but automatic scoring is not built yet.",
+    concepts: [
+      {
+        name: "Output: faithfulness (is every claim backed by the sources?)",
+        plain:
+          "The most important check for a RAG app. Take each statement in the answer and ask: does the passage it cites actually say that? The score is the share of statements that are supported. A low score means the AI made something up.",
+        where: "By hand today: Chat → click a source to open the document with the passage highlighted. Automatic scoring: not built yet.",
+        technical:
+          "RAGAS-style faithfulness: extract statements, have a judge model verify each against the retrieved context, score = supported / total. The app already extracts statements and links them to passages (the citation pass), which is the first half of this.",
+      },
+      {
+        name: "Output: answer relevance (does it answer the question asked?)",
+        plain:
+          "An answer can be fully supported by the files and still miss the point. This check scores how directly the answer addresses your question.",
+        where: "By reading today. Automatic scoring: not built yet.",
+        technical:
+          "Judge-model rating, or RAGAS answer relevance: generate questions from the answer and measure their embedding similarity to the original question.",
+      },
+      {
+        name: "Output: answer correctness (does it match the right answer?)",
+        plain:
+          "Compare the answer to an answer you know is right. This needs a small test set you write once: for example 30 questions with the expected answer and the file it comes from. Re-running it after any change shows whether the app got better or worse.",
+        where: "Not built yet. Needs a test set.",
+        technical: "Token F1 or semantic similarity against a gold answer, or a judge model comparing the two. Start with 20–50 real questions about your own files.",
+      },
+      {
+        name: "Output: citation accuracy",
+        plain:
+          "Do the cited passages really support the statements they are attached to, and is anything important left uncited? A wrong citation is worse than none because it looks trustworthy.",
+        where: "By hand today: click-to-highlight on every source. Automatic scoring: not built yet.",
+        technical: "Citation precision (cited passages that support the claim) and citation recall (supported claims that carry a citation).",
+      },
+      {
+        name: "Output: your feedback (thumbs up/down)",
+        plain:
+          "Your own verdict on each answer, with an optional comment. Over time, the share of thumbs-up is a simple real-world accuracy measure.",
+        where: "Under every answer. Stored, and visible on the Logs page (feedback stream, CSV export).",
+        technical: "Stored per query with the comment; filterable and exportable. This is the one accuracy signal that is fully built today.",
+      },
+      {
+        name: "Search quality: did it find the right passages?",
+        plain:
+          "Before the AI writes anything, the app must find the right passages. If it does not, no model can answer well. Measured by asking test questions whose right passage you know, and checking whether it comes back, and how high.",
+        where: "By eye today: Chat → Sources used lists the ranked passages; Logs → question trace shows rankings. Automatic scoring: not built yet.",
+        technical:
+          "Recall@k (was the right passage in the top k?), MRR (how high did it rank?), nDCG; plus RAGAS context precision (how many retrieved passages were useful) and context recall (was everything needed retrieved). Needs the same test set as answer correctness.",
+      },
+      {
+        name: "Input: was the text read correctly?",
+        plain:
+          "If a file is read badly, such as scrambled columns, missing pages or misread scans, everything after that is built on bad data. Check a few files by comparing what the app extracted with the original.",
+        where: "Ingestion page → View chunks shows exactly what was extracted for any file. Failed files show their error in the status list.",
+        technical:
+          "Character/word error rate (CER/WER) on a sample, page coverage (pages that produced text vs pages in the file), table cell-level match. OCR output is the weakest link, so sample scanned files first. Automatic measurement is not built.",
+      },
+      {
+        name: "Input: are picture descriptions right?",
+        plain:
+          "The picture-reading model can be wrong or vague. Spot-check a handful of pictures: does the stored description match what is really in the picture?",
+        where: "Ingestion page → View chunks → image captions. Not automated.",
+        technical: "Human spot-check, or a second vision model as judge. A better or larger vision model usually gives more accurate captions; switching it triggers a re-read.",
+      },
+      {
+        name: "Input: were the pieces cut sensibly (chunk integrity)?",
+        plain:
+          "Passages should not be empty, cut mid-table, or absurdly long or short. Good cutting means good search results.",
+        where: "Ingestion page → View chunks. Chunk sizes and the overlap flag are stored for every passage.",
+        technical: "Checks: no empty chunks, size distribution around the ~1000-character target, tables and captions kept whole, overlap_with_prev set where text was split. Not automated.",
+      },
+      {
+        name: "Input: did everything get in (coverage and freshness)?",
+        plain:
+          "Are all the files you meant to share actually ingested, and are they up to date? Missing, failed, or out-of-date files silently reduce the accuracy of answers.",
+        where: "Ingestion page: counts of active, failed and missing files, plus scan results for new and changed files. Built.",
+        technical: "Content hash and modified-time change detection; each scan reports new, modified, deleted and unchanged counts; failures keep their last_error.",
+      },
+    ],
+  },
+  {
     title: "Staying in control",
     blurb: "Memory, feedback and records.",
     concepts: [
@@ -269,6 +412,16 @@ function BigPicture() {
 export default function ConceptsPage() {
   const [query, setQuery] = useState("");
   const [technical, setTechnical] = useState(false);
+  const chatQ = useQuery({ queryKey: ["concepts-chat-models"], queryFn: listModels, staleTime: 60_000, retry: false });
+  const vlmQ = useQuery({ queryKey: ["concepts-vlm"], queryFn: getVlmSettings, staleTime: 60_000, retry: false });
+  const liveModels = (kind: "chat" | "vision"): { items: string[]; current?: string; error?: boolean } => {
+    if (kind === "chat") {
+      const d = chatQ.data;
+      return d ? { items: [...d.recommended_reasoning_models, ...d.other_installed_models], current: d.default ?? undefined } : { items: [], error: chatQ.isError };
+    }
+    const v = vlmQ.data;
+    return v ? { items: v.available_models, current: v.current_model } : { items: [], error: vlmQ.isError };
+  };
 
   const groups = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -320,6 +473,27 @@ export default function ConceptsPage() {
               <article key={c.name} className="bg-paper rounded-[14px] border border-line shadow-card p-5 max-w-4xl">
                 <h4 className="font-semibold text-gray-800">{c.name}</h4>
                 <p className="text-sm text-gray-700 mt-1">{c.plain}</p>
+                {c.models && (() => {
+                  const live = c.models.live ? liveModels(c.models.live) : null;
+                  const items = live ? live.items : c.models.items ?? [];
+                  return (
+                    <div className="mt-2.5">
+                      <span className="text-xs font-semibold text-gray-600 mr-2">{c.models.live ? "Models installed here:" : "Models and tools used:"}</span>
+                      {items.length === 0 && <span className="text-xs text-gray-400">{live?.error ? "couldn’t reach the AI engine" : "loading…"}</span>}
+                      <span className="inline-flex flex-wrap gap-1.5 align-middle">
+                        {items.map((m) => {
+                          const isCurrent = !!live?.current && (m === live.current || m.split(":")[0] === live.current.split(":")[0]);
+                          return (
+                            <span key={m} className={`text-xs rounded-full px-2.5 py-0.5 border ${isCurrent ? "bg-accs border-acc text-ink font-semibold" : "bg-wash border-line text-soft"}`}>
+                              {m}{isCurrent ? " · in use" : ""}
+                            </span>
+                          );
+                        })}
+                      </span>
+                      {c.models.note && <p className="text-xs text-gray-500 mt-1">{c.models.note}</p>}
+                    </div>
+                  );
+                })()}
                 {c.where !== "—" && (
                   <p className="text-sm text-gray-500 mt-2">
                     <span className="font-medium text-gray-600">Where you'll see it: </span>

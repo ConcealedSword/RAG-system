@@ -22,12 +22,37 @@ _lock = threading.Lock()
 _cache: dict = {"key": None, "points": None}
 
 
-def _folder_of(source_path: str) -> str:
+def _parts_of(source_path: str) -> list[str]:
+    """Every folder above the file, outermost first, relative to the shared drive."""
     p = source_path.replace("/", "\\")
     root = DRIVE_MOUNT_SOURCE.replace("/", "\\").rstrip("\\") + "\\"
     rel = p[len(root):] if p.lower().startswith(root.lower()) else p
     parts = [x for x in rel.split("\\") if x]
-    return parts[0] if len(parts) > 1 else "Other"
+    return parts[:-1]
+
+
+def _dominant_top(paths: list[str]) -> str | None:
+    """A single outer folder that holds most files (e.g. "Personal Projects") is just a
+    container; grouping by it would draw one giant circle around everything."""
+    tops: dict[str, int] = {}
+    for sp in paths:
+        parts = _parts_of(sp)
+        if parts:
+            tops[parts[0]] = tops.get(parts[0], 0) + 1
+    if not tops or not paths:
+        return None
+    name, n = max(tops.items(), key=lambda kv: kv[1])
+    return name if n >= 0.6 * len(paths) else None
+
+
+def _folder_of(source_path: str, dominant: str | None = None) -> str:
+    """The project-level folder a file belongs to (used for grouping and colouring)."""
+    parts = _parts_of(source_path)
+    if not parts:
+        return "Other"
+    if dominant and parts[0] == dominant and len(parts) > 1:
+        return parts[1]
+    return parts[0]
 
 
 def _name_of(source_path: str) -> str:
@@ -113,10 +138,12 @@ def get_map():
     with _lock:
         if _cache["key"] != key:
             ids = {str(d["id"]) for d in docs}
-            _cache["points"] = _project(_document_vectors(ids), {str(d["id"]): _folder_of(d["source_path"]) for d in docs})
+            dom = _dominant_top([d["source_path"] for d in docs])
+            _cache["points"] = _project(_document_vectors(ids), {str(d["id"]): _folder_of(d["source_path"], dom) for d in docs})
             _cache["key"] = key
         points = _cache["points"]
 
+    dominant = _dominant_top([d["source_path"] for d in docs])
     documents = []
     for d in docs:
         did = str(d["id"])
@@ -128,7 +155,8 @@ def get_map():
                 "id": did,
                 "name": _name_of(d["source_path"]),
                 "source_path": d["source_path"],
-                "folder": _folder_of(d["source_path"]),
+                "folder": _folder_of(d["source_path"], dominant),
+                "folders": _parts_of(d["source_path"]),
                 "type": d["file_type"],
                 "status": d["status"],
                 "nx": nx,
@@ -142,7 +170,7 @@ def get_map():
         for e in scan["result"].get("new", []):
             if e["source_path"] in known:
                 continue
-            f = _folder_of(e["source_path"])
+            f = _folder_of(e["source_path"], dominant)
             pending_by_folder[f] = pending_by_folder.get(f, 0) + 1
     pending = {
         "count": sum(pending_by_folder.values()),

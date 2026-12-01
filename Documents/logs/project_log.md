@@ -736,3 +736,30 @@ v1.1; approve (selectively) the 358 pending files.
 - User wants other people to run the system without the author's Portable Ollama: `.env` switch between normal Ollama, portable Ollama and OpenAI, key in a separate `.env.openai`.
 - Decisions: one switch only; OpenAI defaults gpt-4o-mini + text-embedding-3-small (1024-d); OpenAI-compatible base URL supported; mocked tests only (plus a self-test command for the user to run with their own key).
 - Plan written to `Documents/plans/ai-provider-switch-plan.md`. Awaiting user go-ahead to build.
+
+## 2026-11-20 20:50 SGT — Formulas render properly in chat answers
+- User pasted a chat answer containing raw LaTeX (`\[ ... \]`, `\( ... \)`) and asked for formulas to display properly.
+- Added KaTeX (`katex`, `@types/katex`; installed in the frontend container, recorded in package.json). New `components/MathText.tsx`; `lib/answerText.ts` now recognises display formulas (`\[..\]`, `$$..$$`) and inline formulas (`\(..\)`, `$..$` only when it looks like a formula, so "$5 and $6" stays text), keeps formulas intact when splitting sentences for citation markers, and starts a new paragraph after a line that ends a sentence.
+- A formula KaTeX cannot parse falls back to showing the raw text instead of breaking the answer.
+- Answer prompt now asks the model to write formulas in LaTeX (`prompting.py`).
+- Verified in headless Chrome with the user's exact pasted text via a temporary preview page (removed afterwards): 5 formulas drawn (2 display), light and dark themes, fonts loaded, prices stay text, broken formula falls back, no script errors.
+- Not yet covered: the Logs "question trace" window still shows answers as plain text.
+- Not committed or pushed (not requested).
+
+## 2026-11-30 SGT — Fixed `minio/minio` pull failure; Docker images saved to the M: drive
+- `docker compose up` failed with "pull access denied for minio/minio": MinIO removed its community image from Docker Hub (Quay now needs a login too). Docker keeps images per PC, so a PC that never pulled it could not start.
+- `docker-compose.yml`: blob-store now uses `bitnamilegacy/minio:2025.7.23` (data mounted at `/bitnami/minio/data`, `user: "0"` so existing root-owned volumes work); qdrant pinned to `v1.18.2`. The backup service mount is unchanged. Tested the new image on a throwaway volume, including a root-owned one.
+- Note: this image has no web console (API on 9100 works). The app only uses the API; the MinIO console line was removed from `launch.bat`.
+- New shared folder `M:\Personal Projects\docker-images`: `images.txt`, `save-images.ps1` (saves images to `tars\`), `ensure-images.bat/.ps1` (local image, else load saved tar, else pull).
+- `launch.bat` (and the other projects' launchers) now call `ensure-images` before `docker compose`, so a PC with no internet or a removed image still starts from the saved copies.
+
+## 2026-11-30 SGT — Data recovery, whole-drive ingestion, UI improvements, sign-off
+- Data loss: Docker volumes for this PC were created fresh on 2026-11-30 (cause not found), so the app was empty. Restored the 20 Nov backup (40 documents, 489 chunks, 4 images). Copy kept in `backup-keep/`.
+- Safety: `backup.sh` now skips empty-database backups and records `docs_count.txt`; `auto-recover.sh` + `launch.bat` offer to restore the newest backup with data when the database is empty.
+- Ports: Qdrant host ports moved to 6433/6434 and the frontend to 3110 (3100 belongs to RoboMinutes Dev Admin; 6333 to another project). `PORTS.md` updated.
+- Image: MinIO moved to `bitnamilegacy/minio:2025.7.23` (the official image is gone from Docker Hub). All images are saved in `M:\Personal Projects\docker-images`.
+- Ingestion: mount changed to `M:\`; scan now skips node_modules, .git, virtualenvs and bundled Pythons. 2 moved documents repointed by SQL (see `Documents/DATABASE_CHANGES.md`). Scan found 377 new + 10 changed files, approved in batches of 40.
+- Chat: the chats list is a slide-over drawer below 900 px, opened by a "Chats" button.
+- Health: Restart buttons for Database, Search index, Image store and AI engine (portable-ollama) via a new allow-listed `controller` service that alone holds the Docker socket.
+- Concepts page: new "The models" and "Measuring accuracy" groups.
+- Sign-off: Milestones 1 and 9 signed off by the user; README and stage report updated.

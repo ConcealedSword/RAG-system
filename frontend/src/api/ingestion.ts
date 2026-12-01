@@ -33,11 +33,12 @@ export function runScan(): Promise<ScanResult> {
 export function approveScan(
   scanId: string,
   decisions: ApproveDecision[],
-  deletedDecisions: DeletedFileDecision[] = []
+  deletedDecisions: DeletedFileDecision[] = [],
+  approveAll = false
 ): Promise<ApproveResponse> {
   return apiFetch("/ingestion/approve", {
     method: "POST",
-    body: JSON.stringify({ scan_id: scanId, decisions, deleted_decisions: deletedDecisions }),
+    body: JSON.stringify({ scan_id: scanId, decisions, deleted_decisions: deletedDecisions, approve_all: approveAll }),
   });
 }
 
@@ -92,4 +93,26 @@ export function getHighlightRegion(
   if (target.chunkId) params.set("chunk_id", target.chunkId);
   if (target.imageId) params.set("image_id", target.imageId);
   return apiFetch(`/ingestion/documents/${documentId}/highlight?${params.toString()}`);
+}
+
+export function reingestDocuments(documentIds: string[]): Promise<{ queued: number }> {
+  return apiFetch("/ingestion/reingest", { method: "POST", body: JSON.stringify({ document_ids: documentIds }) });
+}
+
+export interface IngestProgress {
+  active: boolean;
+  total: number;
+  done: number;
+  failed: number;
+  queued: number;
+  current: string | null;
+  current_since: number | null;
+  started_at: number | null;
+  finished_at: number | null;
+  now: number;
+  failures: { source_path: string; status: string; message: string }[];
+}
+
+export function getIngestProgress(): Promise<IngestProgress> {
+  return apiFetch("/ingestion/progress");
 }

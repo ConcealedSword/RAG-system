@@ -7,6 +7,8 @@ export interface MapDoc {
   name: string;
   source_path: string;
   folder: string;
+  /** every folder above the file, outermost first (for nested outlines) */
+  folders?: string[];
   type: string;
   status: string;
   nx: number;
@@ -79,16 +81,42 @@ export function mountStarMap(svg: SVGSVGElement, o: MapOptions): StarMapApi {
   const gHull = el("g", {}, svg), gDust = el("g", {}, svg), gEdge = el("g", {}, svg), gStar = el("g", {}, svg), gTop = el("g", {}, svg);
 
   // folder outlines
-  const folders = new Map<string, P[]>();
-  pts.forEach((p) => (folders.get(p.doc.folder) ?? folders.set(p.doc.folder, []).get(p.doc.folder)!).push(p));
+  // Every parent folder gets its own outline, nested inside the one above it
+  // (e.g. Personal Projects > RAG System > backend). Up to MAX_LEVELS deep.
+  const MAX_LEVELS = 4;
+  const groups = new Map<string, { names: string[]; ps: P[] }>();
+  pts.forEach((p) => {
+    const chain = p.doc.folders && p.doc.folders.length ? p.doc.folders : [p.doc.folder];
+    for (let lvl = 1; lvl <= Math.min(chain.length, MAX_LEVELS); lvl++) {
+      const key = chain.slice(0, lvl).join("/");
+      const gr = groups.get(key) ?? groups.set(key, { names: chain.slice(0, lvl), ps: [] }).get(key)!;
+      gr.ps.push(p);
+    }
+  });
   const hullEls: SVGElement[] = [];
-  folders.forEach((ps, name) => {
+  const drawn = [...groups.values()]
+    // a folder whose files are exactly the files of its only child adds nothing: keep the deeper one
+    .filter((gr) => {
+      if (gr.ps.length < (gr.names.length >= 3 ? 3 : 2) && gr.names.length > 1) return false;
+      const child = [...groups.values()].find((c) => c.names.length === gr.names.length + 1 && c.names.slice(0, gr.names.length).join("/") === gr.names.join("/") && c.ps.length === gr.ps.length);
+      return !child;
+    })
+    .sort((a, b) => a.names.length - b.names.length || b.ps.length - a.ps.length); // outer first, so inner ones paint on top
+  drawn.forEach(({ names, ps }) => {
+    const lvl = Math.min(names.length, MAX_LEVELS);
+    const name = names[names.length - 1];
     const cx = ps.reduce((a, p) => a + p.x, 0) / ps.length, cy = ps.reduce((a, p) => a + p.y, 0) / ps.length;
-    const rx = Math.max(52, Math.max(...ps.map((p) => Math.abs(p.x - cx))) + (wide ? 56 : 46));
-    const ry = Math.max(wide ? 34 : 44, Math.max(...ps.map((p) => Math.abs(p.y - cy))) + (wide ? 32 : 44));
+    // deeper outlines hug their files more tightly, so they sit visibly inside their parents
+    const pad = Math.max(0.45, 1 - (lvl - 1) * 0.18);
+    const rx = Math.max(40, Math.max(...ps.map((p) => Math.abs(p.x - cx))) + (wide ? 56 : 46) * pad);
+    const ry = Math.max(wide ? 26 : 34, Math.max(...ps.map((p) => Math.abs(p.y - cy))) + (wide ? 32 : 44) * pad);
     const g = el("g", {}, gHull);
-    el("ellipse", { cx, cy, rx, ry, class: "sm-hull" }, g);
-    el("text", { x: Math.min(Math.max(cx, 90), W - 90), y: Math.max(cy - ry - 8, 14), "text-anchor": "middle", class: "sm-hull-label" }, g).textContent = name.length > 24 ? name.slice(0, 23) + "…" : name;
+    el("ellipse", { cx, cy, rx, ry, class: `sm-hull sm-hull-l${lvl}` }, g);
+    const t = el("text", { x: Math.min(Math.max(cx, 90), W - 90), y: Math.max(cy - ry - 8, 14), "text-anchor": "middle", class: `sm-hull-label sm-hull-label-l${lvl}` }, g);
+    t.textContent = name.length > 24 ? name.slice(0, 23) + "…" : name;
+    const tt = document.createElementNS("http://www.w3.org/2000/svg", "title");
+    tt.textContent = names.join(" › ");
+    t.appendChild(tt);
     hullEls.push(g);
   });
   const showHulls = (on: boolean) => hullEls.forEach((g) => ((g as unknown as HTMLElement).style.display = on ? "" : "none"));
@@ -150,7 +178,7 @@ export function mountStarMap(svg: SVGSVGElement, o: MapOptions): StarMapApi {
       const rel = p.doc.source_path.replace(/\//g, "\\").split("\\").slice(-3).join("\\");
       tip!.innerHTML = `<b></b><span></span><span></span>`;
       (tip!.children[0] as HTMLElement).textContent = p.doc.name;
-      (tip!.children[1] as HTMLElement).textContent = `${p.doc.folder} · ${p.doc.type.toUpperCase()}`;
+      (tip!.children[1] as HTMLElement).textContent = `${(p.doc.folders && p.doc.folders.length ? p.doc.folders.join(" › ") : p.doc.folder)} · ${p.doc.type.toUpperCase()}`;
       (tip!.children[2] as HTMLElement).textContent = stateText(p) || rel;
       tip!.style.left = Math.min(r.right - b.left + 12, Math.max(8, b.width - 280)) + "px";
       tip!.style.top = Math.max(r.top - b.top - 10, 8) + "px";

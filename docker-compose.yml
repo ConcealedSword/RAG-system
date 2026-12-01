@@ -35,6 +35,7 @@ services:
       - DRIVE_MOUNT_TARGET=${DRIVE_MOUNT_TARGET}
       - DRIVE_MOUNT_SOURCE=${DRIVE_MOUNT_SOURCE}
       - INGESTION_WORKER_URL=http://ingestion-worker:8000
+      - CONTROLLER_URL=http://controller:8000
     volumes:
       - ./backend/api:/app
       - "${DRIVE_MOUNT_SOURCE}:${DRIVE_MOUNT_TARGET}:ro"
@@ -78,7 +79,7 @@ services:
       - blob-store
 
   qdrant:
-    image: qdrant/qdrant:latest
+    image: qdrant/qdrant:v1.18.2
     container_name: rag-qdrant
     ports:
       - "${QDRANT_PORT}:6333"
@@ -100,9 +101,11 @@ services:
       - ./backend/db/migrations:/docker-entrypoint-initdb.d
 
   blob-store:
-    image: minio/minio:latest
+    # minio/minio was removed from Docker Hub; this is a frozen archive copy.
+    # A saved copy also lives in ../docker-images (loaded by launch.bat if the pull fails).
+    image: bitnamilegacy/minio:2025.7.23
     container_name: rag-blob-store
-    command: server /data --console-address ":9001"
+    user: "0"
     ports:
       - "${MINIO_API_PORT}:9000"
       - "${MINIO_CONSOLE_PORT}:9001"
@@ -110,7 +113,19 @@ services:
       - MINIO_ROOT_USER=${MINIO_ROOT_USER}
       - MINIO_ROOT_PASSWORD=${MINIO_ROOT_PASSWORD}
     volumes:
-      - blob-data:/data
+      - blob-data:/bitnami/minio/data
+
+  # Restart helper for the Health page. Holds the Docker socket, can only restart
+  # the containers listed below, and publishes no port to the host.
+  controller:
+    build:
+      context: ./backend/controller
+    container_name: rag-controller
+    restart: unless-stopped
+    environment:
+      - CONTROLLER_ALLOWED=rag-postgres,rag-qdrant,rag-blob-store,portable-ollama
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
 
   backup:
     build:

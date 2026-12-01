@@ -1,6 +1,6 @@
 # Manual — Using the App (plain-English guide)
 
-Open **http://localhost:3100**. The top bar has five pages (**Ask, Files, Logs, Health, Concepts**), a box to
+Open **http://localhost:3110**. The top bar has five pages (**Ask, Files, Logs, Health, Concepts**), a box to
 choose which AI answers your questions, and a moon/sun button for **dark and light mode** (it follows your
 computer until you choose, then remembers).
 

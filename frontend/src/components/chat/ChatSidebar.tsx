@@ -9,6 +9,8 @@ interface Props {
   onNew: () => void;
   onOpen: (id: string) => void;
   onDelete: (id: string) => void;
+  /** small screens: whether the slide-over drawer is showing */
+  open?: boolean;
 }
 
 function groupOf(iso: string): string {
@@ -18,7 +20,7 @@ function groupOf(iso: string): string {
   return diff <= 0 ? "Today" : diff === 1 ? "Yesterday" : diff < 7 ? "This week" : "Earlier";
 }
 
-export default function ChatSidebar({ items, activeId, disabled, onNew, onOpen, onDelete }: Props) {
+export default function ChatSidebar({ items, activeId, disabled, onNew, onOpen, onDelete, open = false }: Props) {
   const [q, setQ] = useState("");
   const [confirming, setConfirming] = useState<string | null>(null);
 
@@ -29,7 +31,7 @@ export default function ChatSidebar({ items, activeId, disabled, onNew, onOpen, 
   }, [items, q]);
 
   return (
-    <aside className="bg-paper border-r border-line flex flex-col min-h-0 min-w-0 overflow-hidden" aria-label="Chats">
+    <aside className={`chat-aside ${open ? "open" : ""} bg-paper border-r border-line flex flex-col min-h-0 min-w-0 overflow-hidden`} aria-label="Chats">
       <div className="p-4 pb-2.5">
         <button onClick={onNew} disabled={disabled}
           className="w-full h-10 rounded-[11px] border border-line2 bg-paper flex items-center justify-center gap-2 font-semibold text-sm shadow-card hover:bg-wash disabled:opacity-50">

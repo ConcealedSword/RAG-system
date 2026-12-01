@@ -32,6 +32,14 @@ fail() {
     exit 1
 }
 
+# Safety: never back up an EMPTY database. If the volumes were ever lost, an
+# empty backup every 2 hours would eventually push out the good ones.
+DOC_COUNT=$(PGPASSWORD="$POSTGRES_PASSWORD" psql -h "$POSTGRES_HOST" -p "$POSTGRES_PORT" -U "$POSTGRES_USER"     -d "$POSTGRES_DB" -Atc "SELECT count(*) FROM documents" 2>/dev/null || echo "")
+if [ "$DOC_COUNT" = "0" ]; then
+    log "database has 0 documents - skipping backup so older backups with data are kept"
+    exit 0
+fi
+
 mkdir -p "$DEST/qdrant" || fail "could not create $DEST"
 log "starting backup run"
 log_db other backup_started
@@ -41,6 +49,7 @@ if ! PGPASSWORD="$POSTGRES_PASSWORD" pg_dump -h "$POSTGRES_HOST" -p "$POSTGRES_P
     -U "$POSTGRES_USER" -F c -d "$POSTGRES_DB" -f "$DEST/postgres.dump"; then
     fail "pg_dump failed"
 fi
+echo "${DOC_COUNT:-unknown}" > "$DEST/docs_count.txt"
 log "postgres dump ok ($(du -h "$DEST/postgres.dump" | cut -f1))"
 
 # 2. Qdrant snapshots, one per collection

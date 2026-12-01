@@ -32,7 +32,7 @@ docker compose up --build
    ```powershell
    curl http://localhost:8100/health
    ```
-   Or open http://localhost:3100 in a browser — the frontend calls the
+   Or open http://localhost:3110 in a browser — the frontend calls the
    same endpoint and renders the result.
 3. `drive_mount.entry_count` should be > 0, confirming the bind-mounted
    `M:\Personal Projects` folder is visible inside the `api`/
