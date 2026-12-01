@@ -16,7 +16,9 @@ def load(**env):
     clean.update(env)
     with mock.patch.dict(os.environ, clean, clear=True):
         import app.ai_provider as m
-        return importlib.reload(m)
+        m = importlib.reload(m)
+        m._read_setting = lambda: None  # no database in these tests
+        return m
 
 
 def resp(status=200, json=None, headers=None):
@@ -28,7 +30,7 @@ class OpenAITests(unittest.TestCase):
         self.p = load(AI_PROVIDER="openai", OPENAI_API_KEY="sk-test")
 
     def test_collection_name_differs_from_bge(self):
-        self.assertEqual(self.p.CHUNKS_COLLECTION, "chunks__text_embedding_3_small_1024")
+        self.assertEqual(self.p.chunks_collection(), "chunks__text_embedding_3_small_1024")
 
     def test_chat_request_shape_and_json_mode(self):
         with mock.patch("httpx.request", return_value=resp(json={"choices": [{"message": {"content": "hi"}}]})) as r:
@@ -93,15 +95,51 @@ class MissingKeyTests(unittest.TestCase):
 class OllamaTests(unittest.TestCase):
     def test_legacy_default_keeps_chunks_collection(self):
         p = load(OLLAMA_BASE_URL="http://h:11500")
-        self.assertEqual((p.PROVIDER, p.CHUNKS_COLLECTION, p.OLLAMA_URL), ("legacy", "chunks", "http://h:11500"))
+        with mock.patch.dict(os.environ, {"OLLAMA_BASE_URL": "http://h:11500"}):
+            self.assertEqual((p.provider(), p.chunks_collection(), p.ollama_url()), ("legacy", "chunks", "http://h:11500"))
 
     def test_provider_urls(self):
-        self.assertEqual(load(AI_PROVIDER="ollama").OLLAMA_URL, "http://host.docker.internal:11434")
-        self.assertEqual(load(AI_PROVIDER="portable-ollama").OLLAMA_URL, "http://host.docker.internal:11500")
+        self.assertEqual(load(AI_PROVIDER="ollama").ollama_url(), "http://host.docker.internal:11434")
+        self.assertEqual(load(AI_PROVIDER="portable-ollama").ollama_url(), "http://host.docker.internal:11500")
 
     def test_invalid_provider_rejected(self):
         with self.assertRaises(RuntimeError):
             load(AI_PROVIDER="bogus")
+
+
+class RuntimeChoiceTests(unittest.TestCase):
+    def test_app_choice_overrides_env_default(self):
+        p = load(AI_PROVIDER="ollama")
+        p._read_setting = lambda: "openai"
+        p._cache.update(t=0.0, name=None)
+        self.assertEqual(p.provider(), "openai")
+        self.assertEqual(p.chunks_collection(), "chunks__text_embedding_3_small_1024")
+
+    def test_database_down_keeps_last_choice(self):
+        p = load(AI_PROVIDER="ollama")
+        p._read_setting = lambda: "portable-ollama"
+        p._cache.update(t=0.0, name=None)
+        self.assertEqual(p.provider(), "portable-ollama")
+
+        def boom():
+            raise RuntimeError("db down")
+        p._read_setting = boom
+        p._cache.update(t=0.0)  # expired
+        self.assertEqual(p.provider(), "portable-ollama")
+
+    def test_probe_ollama_up_and_down(self):
+        p = load(AI_PROVIDER="ollama")
+        ok = httpx.Response(200, json={"models": [{"name": "a"}, {"name": "b"}]}, request=httpx.Request("GET", "http://x"))
+        with mock.patch("httpx.get", return_value=ok):
+            r = p.probe("ollama")
+        self.assertEqual((r["ok"], r["models"]), (True, 2))
+        with mock.patch("httpx.get", side_effect=httpx.ConnectError("no")):
+            self.assertFalse(p.probe("portable-ollama")["ok"])
+
+    def test_probe_openai_without_key(self):
+        r = load(AI_PROVIDER="ollama", OPENAI_API_KEY="").probe("openai")
+        self.assertFalse(r["ok"])
+        self.assertNotIn("sk-", str(r))
 
 
 if __name__ == "__main__":

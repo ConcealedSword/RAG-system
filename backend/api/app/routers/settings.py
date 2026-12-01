@@ -13,7 +13,6 @@ router = APIRouter(prefix="/settings", tags=["settings"])
 from .. import ai_provider
 
 INGESTION_WORKER_URL = os.environ.get("INGESTION_WORKER_URL", "http://ingestion-worker:8000")
-DEFAULT_VLM = ai_provider.DEFAULT_VLM
 
 # Used only when Ollama doesn't report capabilities for a model.
 VISION_NAME_HINTS = ("minicpm-v", "llava", "bakllava", "moondream", "vision", "-vl", "vl:", "gemma3", "granite3.2-vision")
@@ -30,20 +29,20 @@ def _norm(name: str) -> str:
 def get_current_vlm() -> str:
     with get_connection() as conn:
         with conn.cursor() as cur:
-            cur.execute("SELECT value FROM app_settings WHERE key = %s", (ai_provider.VLM_SETTING_KEY,))
+            cur.execute("SELECT value FROM app_settings WHERE key = %s", (ai_provider.vlm_setting_key(),))
             row = cur.fetchone()
     if row and isinstance(row["value"], str) and row["value"]:
         return _norm(row["value"])
-    return _norm(DEFAULT_VLM)
+    return _norm(ai_provider.default_vlm())
 
 
 def _is_vision_model(name: str) -> bool:
-    if ai_provider.IS_OPENAI:
+    if ai_provider.is_openai():
         return True  # the OpenAI model list is already limited to chat models, which read pictures
     if name.startswith(EMBEDDING_ONLY_PREFIXES):
         return False
     try:
-        resp = httpx.post(f"{ai_provider.OLLAMA_URL}/api/show", json={"model": name}, timeout=5)
+        resp = httpx.post(f"{ai_provider.ollama_url()}/api/show", json={"model": name}, timeout=5)
         resp.raise_for_status()
         caps = resp.json().get("capabilities")
         if isinstance(caps, list):
@@ -55,7 +54,7 @@ def _is_vision_model(name: str) -> bool:
 
 
 def _vision_models() -> list[str]:
-    names = ai_provider.openai_chat_models() if ai_provider.IS_OPENAI else ai_provider.ollama_model_names()
+    names = ai_provider.openai_chat_models() if ai_provider.is_openai() else ai_provider.ollama_model_names()
     seen, result = set(), []
     for n in names:
         if _is_vision_model(n) and _norm(n) not in seen:
@@ -133,7 +132,7 @@ def set_vlm_model(req: SetVlmRequest):
                 INSERT INTO app_settings (key, value) VALUES (%s, %s)
                 ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()
                 """,
-                (ai_provider.VLM_SETTING_KEY, json.dumps(req.model)),
+                (ai_provider.vlm_setting_key(), json.dumps(req.model)),
             )
     if previous != req.model:
         log_system_event("model_switch", "api", {"kind": "vlm", "from": previous, "to": req.model})

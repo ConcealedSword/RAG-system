@@ -4,8 +4,7 @@ from qdrant_client import QdrantClient
 from qdrant_client.http import models as qmodels
 
 from .clip_embeddings import CLIP_EMBEDDING_DIM
-from .embeddings import EMBEDDING_DIM
-from .ai_provider import CHUNKS_COLLECTION  # derived from the embedding model
+from .ai_provider import chunks_collection, embedding_dim
 
 IMAGES_COLLECTION = "images"
 
@@ -22,14 +21,22 @@ def get_client() -> QdrantClient:
     return _client
 
 
+def ensure_chunks_collection() -> None:
+    """Creates the chunk collection for the CURRENT AI provider's embedding model if it is missing."""
+    client = get_client()
+    name = chunks_collection()
+    existing = [c.name for c in client.get_collections().collections]
+    if name not in existing:
+        client.create_collection(
+            collection_name=name,
+            vectors_config=qmodels.VectorParams(size=embedding_dim(), distance=qmodels.Distance.COSINE),
+        )
+
+
 def ensure_collections() -> None:
     client = get_client()
+    ensure_chunks_collection()
     existing = [c.name for c in client.get_collections().collections]
-    if CHUNKS_COLLECTION not in existing:
-        client.create_collection(
-            collection_name=CHUNKS_COLLECTION,
-            vectors_config=qmodels.VectorParams(size=EMBEDDING_DIM, distance=qmodels.Distance.COSINE),
-        )
     if IMAGES_COLLECTION not in existing:
         client.create_collection(
             collection_name=IMAGES_COLLECTION,
@@ -41,9 +48,10 @@ def upsert_chunk_vectors(points: list[dict]) -> None:
     """points: list of {id, vector, document_id, chunk_type, page_or_slide_number}"""
     if not points:
         return
+    ensure_chunks_collection()
     client = get_client()
     client.upsert(
-        collection_name=CHUNKS_COLLECTION,
+        collection_name=chunks_collection(),
         points=[
             qmodels.PointStruct(
                 id=p["id"],
@@ -64,7 +72,7 @@ def delete_chunk_vectors(chunk_ids: list[str]) -> None:
         return
     client = get_client()
     client.delete(
-        collection_name=CHUNKS_COLLECTION,
+        collection_name=chunks_collection(),
         points_selector=qmodels.PointIdsList(points=chunk_ids),
     )
 

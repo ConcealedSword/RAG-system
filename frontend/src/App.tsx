@@ -4,16 +4,18 @@ import ConceptsPage from "./pages/ConceptsPage";
 import HealthPage from "./pages/HealthPage";
 import IngestionPage from "./pages/IngestionPage";
 import LogsPage from "./pages/LogsPage";
+import QualityPage from "./pages/QualityPage";
 import AiProviderBanner, { AiBadge } from "./components/AiProviderBanner";
 import Icon from "./components/Icon";
 import { useModel } from "./lib/model";
 import { useTheme } from "./theme";
 
-type Tab = "chat" | "ingestion" | "logs" | "health" | "concepts";
+type Tab = "chat" | "ingestion" | "quality" | "logs" | "health" | "concepts";
 
 const NAV: { id: Tab; label: string; icon: string }[] = [
   { id: "chat", label: "Ask", icon: "chat" },
   { id: "ingestion", label: "Files", icon: "map" },
+  { id: "quality", label: "Quality", icon: "check" },
   { id: "logs", label: "Logs", icon: "list" },
   { id: "health", label: "Health", icon: "pulse" },
   { id: "concepts", label: "Concepts", icon: "book" },
@@ -84,6 +86,7 @@ export default function App() {
       ) : (
         <main className="max-w-[1180px] mx-auto px-7 pt-8 pb-16">
           {tab === "ingestion" && <IngestionPage />}
+          {tab === "quality" && <QualityPage />}
           {tab === "logs" && <LogsPage />}
           {tab === "health" && <HealthPage />}
           {tab === "concepts" && <ConceptsPage />}

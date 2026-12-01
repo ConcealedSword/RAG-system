@@ -53,7 +53,7 @@ docker compose up --build
 
 ## Choose your AI provider
 
-One setting in `.env` decides where the AI runs. No portable Ollama is required.
+You choose where the AI runs, in the app: click the provider badge in the top bar and pick your own Ollama, portable Ollama or OpenAI. The app checks which ones are available and lists the models each one has installed. `AI_PROVIDER` in `.env` is only the starting choice. No portable Ollama is required.
 
 | `AI_PROVIDER` | What it uses | Needs |
 |---|---|---|
@@ -75,8 +75,8 @@ Leave `AI_PROVIDER=ollama` in `.env`. Use `OLLAMA_URL` if Ollama is on another a
 
 1. Copy `.env.openai.example` to `.env.openai` and put your key in `OPENAI_API_KEY`.
    This file is git-ignored. The key is read only by the backend and is never shown in the app, the logs or any API response.
-2. In `.env`, set `AI_PROVIDER=openai`.
-3. Restart with `launch.bat`, then open the app. The first time, click **Re-index now** on the banner: it re-embeds the text the app already stored with OpenAI's embedding model. It does not re-read your files, and at typical sizes costs a fraction of a cent.
+2. Restart with `launch.bat`, open the app, click the provider badge and choose OpenAI (or set `AI_PROVIDER=openai` in `.env` to start with it).
+3. The first time, click **Re-index now** on the banner: it re-embeds the text the app already stored with OpenAI's embedding model. It does not re-read your files, and at typical sizes costs a fraction of a cent.
 4. Optionally check the connection: `docker compose exec api python -m app.ai_selftest` (three tiny calls, no key printed).
 
 Defaults: `gpt-4o-mini` for chat and pictures, `text-embedding-3-small` at 1024 dimensions for embeddings.
@@ -85,6 +85,7 @@ Other services (Azure OpenAI, LM Studio, ...) work through `OPENAI_BASE_URL`. `O
 **Things to know about OpenAI.**
 - It is a cloud service: your questions, the passages the app finds and any pictures it reads are sent to it. The top bar shows an "OpenAI · cloud" badge, and the app asks you to confirm once.
 - The model's own "thinking" is not available, so that panel stays empty.
+- Switching is refused while files are being ingested, so vectors from two models are never mixed.
 - Switching provider never deletes anything. The search index for each embedding model is kept separately, so switching back is instant. Switching between `ollama` and `portable-ollama` needs no re-index.
 - The OpenAI path is tested with simulated responses only. Run the self-test above once with your real key.
 - The Health page can restart the services this app owns (database, search index, image store, and portable Ollama). It never restarts your own Ollama or OpenAI.

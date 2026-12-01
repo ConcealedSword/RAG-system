@@ -1,10 +1,10 @@
 """Where the AI runs: a normal Ollama, the author's portable Ollama, or OpenAI.
 
-One switch in .env (AI_PROVIDER) picks it. This file is identical in the api and the
+The app picks it (stored in the database); AI_PROVIDER in .env is only the default. This file is identical in the api and the
 ingestion-worker (backend/api/app/ai_provider.py and backend/ingestion-worker/worker/ai_provider.py);
 edit one and copy it to the other.
 
-If AI_PROVIDER is unset the behaviour is the old one: Ollama at OLLAMA_BASE_URL.
+If neither is set the behaviour is the old one: Ollama at OLLAMA_BASE_URL.
 """
 import base64
 import os
@@ -13,77 +13,143 @@ import time
 
 import httpx
 
-PROVIDER = (os.environ.get("AI_PROVIDER") or "").strip().lower() or "legacy"
-if PROVIDER not in ("legacy", "ollama", "portable-ollama", "openai"):
-    raise RuntimeError(f"AI_PROVIDER='{PROVIDER}' is not valid. Use ollama, portable-ollama or openai.")
+VALID = ("legacy", "ollama", "portable-ollama", "openai")
+_ENV_DEFAULT = (os.environ.get("AI_PROVIDER") or "").strip().lower() or "legacy"
+if _ENV_DEFAULT not in VALID:
+    raise RuntimeError(f"AI_PROVIDER='{_ENV_DEFAULT}' is not valid. Use ollama, portable-ollama or openai.")
 
-IS_OPENAI = PROVIDER == "openai"
+SETTING_KEY = "ai_provider"
+_CACHE_SECONDS = 2.0
+_cache: dict = {"t": 0.0, "name": None}
 
 
 def _env(name: str, default: str = "") -> str:
     return (os.environ.get(name) or default).strip()
 
 
+def _read_setting() -> str | None:
+    """The provider chosen in the app (app_settings table), or None if nothing was chosen."""
+    from .db import get_connection
+
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute("SELECT value FROM app_settings WHERE key = %s", (SETTING_KEY,))
+            row = cur.fetchone()
+    if row:
+        value = row["value"] if isinstance(row, dict) else row[0]
+        if isinstance(value, str) and value in VALID:
+            return value
+    return None
+
+
+def provider() -> str:
+    """The active provider. Chosen in the app, falling back to AI_PROVIDER in .env. Re-read every
+    couple of seconds, so the api and the worker (separate containers) follow a switch quickly."""
+    now = time.monotonic()
+    if _cache["name"] is None or now - _cache["t"] > _CACHE_SECONDS:
+        try:
+            name = _read_setting() or _ENV_DEFAULT
+        except Exception:  # noqa: BLE001  database unreachable: keep the last known choice
+            name = _cache["name"] or _ENV_DEFAULT
+        _cache.update(t=now, name=name)
+    return _cache["name"]
+
+
+def set_provider(name: str) -> None:
+    """Remember the choice in the database (used by the api only)."""
+    import json
+
+    from .db import get_connection
+
+    if name not in ("ollama", "portable-ollama", "openai"):
+        raise ValueError(name)
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                "INSERT INTO app_settings (key, value) VALUES (%s, %s) "
+                "ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()",
+                (SETTING_KEY, json.dumps(name)),
+            )
+    _cache.update(t=time.monotonic(), name=name)
+
+
+def is_openai() -> bool:
+    return provider() == "openai"
+
+
 # ---- addresses and model names -------------------------------------------------------------------
-if PROVIDER == "ollama":
-    OLLAMA_URL = _env("OLLAMA_BASE_URL") or _env("OLLAMA_URL", "http://host.docker.internal:11434")
-elif PROVIDER == "portable-ollama":
-    OLLAMA_URL = _env("OLLAMA_BASE_URL") or _env("PORTABLE_OLLAMA_URL", "http://host.docker.internal:11500")
-else:  # legacy, or openai (not used)
-    OLLAMA_URL = _env("OLLAMA_BASE_URL", "http://host.docker.internal:11434")
+def url_for(name: str) -> str:
+    if name == "portable-ollama":
+        return _env("PORTABLE_OLLAMA_URL", "http://host.docker.internal:11500")
+    if name == "ollama":
+        return _env("OLLAMA_URL", "http://host.docker.internal:11434")
+    return _env("OLLAMA_BASE_URL") or _env("OLLAMA_URL", "http://host.docker.internal:11434")  # legacy
+
+
+def ollama_url() -> str:
+    return url_for(provider())
+
 
 OPENAI_BASE_URL = _env("OPENAI_BASE_URL", "https://api.openai.com/v1").rstrip("/")
 OPENAI_API_KEY = _env("OPENAI_API_KEY")
 if OPENAI_API_KEY in ("", "sk-your-key-here", "your-key-here"):
     OPENAI_API_KEY = ""
 
-EMBEDDING_DIM = 1024
-if IS_OPENAI:
-    EMBEDDING_MODEL = _env("EMBEDDING_MODEL", "text-embedding-3-small")
-    EMBEDDING_DIM = int(_env("EMBEDDING_DIMENSIONS", "1024"))
-else:
-    EMBEDDING_MODEL = _env("EMBEDDING_MODEL", "bge-m3")
-
 DEFAULT_OPENAI_CHAT_MODELS = ["gpt-4o-mini", "gpt-4o", "gpt-4.1-mini", "gpt-4.1"]
-DEFAULT_VLM = _env("OPENAI_VLM_MODEL", "gpt-4o-mini") if IS_OPENAI else _env("VLM_MODEL", "minicpm-v")
-
-# The picture-reading model is remembered per kind of provider (the two Ollamas share one choice).
-VLM_SETTING_KEY = "vlm_model:openai" if IS_OPENAI else "vlm_model"
-
 CHAT_TIMEOUT = float(os.environ.get("GENERATION_TIMEOUT_SECONDS", "180"))
+
+
+def embedding_model() -> str:
+    if is_openai():
+        return _env("OPENAI_EMBEDDING_MODEL", "text-embedding-3-small")
+    return _env("EMBEDDING_MODEL", "bge-m3")
+
+
+def embedding_dim() -> int:
+    return int(_env("EMBEDDING_DIMENSIONS", "1024"))
+
+
+def default_vlm() -> str:
+    return _env("OPENAI_VLM_MODEL", "gpt-4o-mini") if is_openai() else _env("VLM_MODEL", "minicpm-v")
+
+
+def vlm_setting_key() -> str:
+    """The picture-reading model is remembered per kind of provider (the two Ollamas share one choice)."""
+    return "vlm_model:openai" if is_openai() else "vlm_model"
 
 
 def _slug(text: str) -> str:
     return re.sub(r"[^a-z0-9]+", "_", text.lower()).strip("_")
 
 
-def chunks_collection_name() -> str:
+def chunks_collection() -> str:
     """The original setup (bge-m3 at 1024) keeps the name 'chunks'. Anything else gets its own
     collection, so vectors from different embedding models are never mixed."""
-    if EMBEDDING_MODEL == "bge-m3" and EMBEDDING_DIM == 1024:
+    model, dim = embedding_model(), embedding_dim()
+    if model == "bge-m3" and dim == 1024:
         return "chunks"
-    return f"chunks__{_slug(EMBEDDING_MODEL)}_{EMBEDDING_DIM}"
+    return f"chunks__{_slug(model)}_{dim}"
 
 
-CHUNKS_COLLECTION = chunks_collection_name()
-
-
-def describe() -> dict:
-    labels = {"legacy": "Ollama", "ollama": "Ollama", "portable-ollama": "Portable Ollama", "openai": "OpenAI"}
-    return {
-        "provider": PROVIDER,
-        "label": labels[PROVIDER],
-        "cloud": IS_OPENAI and not _is_local_url(OPENAI_BASE_URL),
-        "restartable": PROVIDER == "portable-ollama",
-        "embedding_model": EMBEDDING_MODEL,
-        "embedding_dim": EMBEDDING_DIM,
-        "collection": CHUNKS_COLLECTION,
-    }
+LABELS = {"legacy": "Ollama", "ollama": "Ollama", "portable-ollama": "Portable Ollama", "openai": "OpenAI"}
 
 
 def _is_local_url(url: str) -> bool:
     host = (httpx.URL(url).host or "").lower()
     return host in ("localhost", "127.0.0.1", "host.docker.internal") or host.startswith(("192.168.", "10."))
+
+
+def describe() -> dict:
+    name = provider()
+    return {
+        "provider": name,
+        "label": LABELS[name],
+        "cloud": name == "openai" and not _is_local_url(OPENAI_BASE_URL),
+        "restartable": name == "portable-ollama",
+        "embedding_model": embedding_model(),
+        "embedding_dim": embedding_dim(),
+        "collection": chunks_collection(),
+    }
 
 
 # ---- errors --------------------------------------------------------------------------------------
@@ -153,7 +219,7 @@ def _is_reasoning_openai(model: str) -> bool:
 
 def chat(model: str, messages: list[dict], think: bool = True, max_tokens: int | None = None, json_mode: bool = False) -> dict:
     """Returns {"content": str, "thinking": str | None}."""
-    if IS_OPENAI:
+    if is_openai():
         body: dict = {"model": model, "messages": messages}
         if max_tokens:
             body["max_completion_tokens"] = max_tokens
@@ -164,7 +230,7 @@ def chat(model: str, messages: list[dict], think: bool = True, max_tokens: int |
         return {"content": content, "thinking": None}
 
     resp = httpx.post(
-        f"{OLLAMA_URL}/api/chat",
+        f"{ollama_url()}/api/chat",
         json={
             "model": model,
             "messages": messages,
@@ -188,12 +254,12 @@ def embed(texts: list[str], timeout: float = 300) -> list[list[float]]:
     if not texts:
         return []
     vectors: list[list[float]] = []
-    if IS_OPENAI:
+    if is_openai():
         for i in range(0, len(texts), OPENAI_EMBED_BATCH):
             batch = [t if t.strip() else " " for t in texts[i:i + OPENAI_EMBED_BATCH]]
-            body: dict = {"model": EMBEDDING_MODEL, "input": batch}
-            if EMBEDDING_MODEL.startswith("text-embedding-3"):
-                body["dimensions"] = EMBEDDING_DIM
+            body: dict = {"model": embedding_model(), "input": batch}
+            if embedding_model().startswith("text-embedding-3"):
+                body["dimensions"] = embedding_dim()
             data = _openai_request("POST", "/embeddings", json=body, timeout=timeout)
             vectors.extend(d["embedding"] for d in sorted(data["data"], key=lambda d: d["index"]))
         return vectors
@@ -203,7 +269,7 @@ def embed(texts: list[str], timeout: float = 300) -> list[list[float]]:
         last_exc: Exception | None = None
         for _attempt in range(2):  # one retry: the first call can be slow while the model loads
             try:
-                resp = httpx.post(f"{OLLAMA_URL}/api/embed", json={"model": EMBEDDING_MODEL, "input": batch}, timeout=timeout)
+                resp = httpx.post(f"{ollama_url()}/api/embed", json={"model": embedding_model(), "input": batch}, timeout=timeout)
                 resp.raise_for_status()
                 vectors.extend(resp.json()["embeddings"])
                 break
@@ -224,7 +290,7 @@ CAPTION_PROMPT = (
 def caption(image_bytes: bytes, model: str) -> str:
     """Short description of a picture. Raises on failure (the caller decides what that means)."""
     b64 = base64.b64encode(image_bytes).decode("ascii")
-    if IS_OPENAI:
+    if is_openai():
         mime = "image/png" if image_bytes[:4] == b"\x89PNG" else "image/jpeg"
         body = {
             "model": model,
@@ -241,7 +307,7 @@ def caption(image_bytes: bytes, model: str) -> str:
         return (((data.get("choices") or [{}])[0].get("message") or {}).get("content") or "").strip()
 
     resp = httpx.post(
-        f"{OLLAMA_URL}/api/generate",
+        f"{ollama_url()}/api/generate",
         json={"model": model, "prompt": CAPTION_PROMPT, "images": [b64], "stream": False},
         timeout=180,  # first call after a while can be slow: cold model load
     )
@@ -268,7 +334,7 @@ def _openai_model_ids() -> list[str]:
 
 
 def ollama_model_names() -> list[str]:
-    resp = httpx.get(f"{OLLAMA_URL}/api/tags", timeout=5)
+    resp = httpx.get(f"{ollama_url()}/api/tags", timeout=5)
     resp.raise_for_status()
     return [m["name"] for m in resp.json().get("models", [])]
 
@@ -279,8 +345,8 @@ def openai_chat_models() -> list[str]:
 
 def health() -> dict:
     """{"ok": bool, "models": [...], "error": str, plus provider info}. Never includes the key."""
-    info = {"provider": PROVIDER}
-    if IS_OPENAI:
+    info = {"provider": provider()}
+    if is_openai():
         if not OPENAI_API_KEY:
             return {**info, "ok": False, "error": "No OpenAI key found. Put OPENAI_API_KEY in .env.openai and restart."}
         try:
@@ -292,3 +358,27 @@ def health() -> dict:
         return {**info, "ok": True, "models": ollama_model_names()}
     except Exception as exc:  # noqa: BLE001
         return {**info, "ok": False, "error": str(exc)}
+
+
+def probe(name: str) -> dict:
+    """Is this provider usable right now? {"id", "label", "ok", "models": int, "detail"}. Never includes the key."""
+    out = {"id": name, "label": LABELS[name], "ok": False, "models": 0, "detail": ""}
+    if name == "openai":
+        if not OPENAI_API_KEY:
+            out["detail"] = "No key found in .env.openai"
+            return out
+        try:
+            _openai_request("GET", "/models", timeout=8, tries=1)
+            out.update(ok=True, models=len(_openai_model_ids()), detail="Key accepted")
+        except ProviderError as exc:
+            out["detail"] = str(exc)
+        return out
+    url = url_for(name)
+    try:
+        resp = httpx.get(f"{url}/api/tags", timeout=3)
+        resp.raise_for_status()
+        n = len(resp.json().get("models", []))
+        out.update(ok=True, models=n, detail=f"{n} models installed")
+    except Exception:  # noqa: BLE001
+        out["detail"] = "Not running, or not reachable"
+    return out

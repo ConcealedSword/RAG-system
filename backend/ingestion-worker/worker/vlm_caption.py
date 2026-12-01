@@ -1,7 +1,5 @@
 from . import ai_provider
 
-DEFAULT_VLM_MODEL = ai_provider.DEFAULT_VLM
-
 
 def get_vlm_model() -> str:
     """The captioning model chosen in the app's settings (app_settings table),
@@ -13,7 +11,7 @@ def get_vlm_model() -> str:
 
         with get_connection() as conn:
             with conn.cursor() as cur:
-                cur.execute("SELECT value FROM app_settings WHERE key = %s", (ai_provider.VLM_SETTING_KEY,))
+                cur.execute("SELECT value FROM app_settings WHERE key = %s", (ai_provider.vlm_setting_key(),))
                 row = cur.fetchone()
         if row:
             value = row["value"] if isinstance(row, dict) else row[0]
@@ -21,7 +19,7 @@ def get_vlm_model() -> str:
                 return value
     except Exception:  # noqa: BLE001
         pass
-    return DEFAULT_VLM_MODEL
+    return ai_provider.default_vlm()
 
 def caption_image(image_bytes: bytes) -> tuple[str | None, str]:
     """Returns (caption_text, model_name). caption_text is None if

@@ -1,6 +1,8 @@
-import { ReactNode, useState } from "react";
+import { ReactNode, useMemo, useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { AnswerPayload, imageUrl, submitFeedback } from "../api/chat";
+import { Seg, buildBlocks } from "../lib/answerText";
+import MathText from "./MathText";
 
 export interface OpenSourceRequest {
   documentId: string;
@@ -117,6 +119,29 @@ function FeedbackBar({ answer }: { answer: AnswerPayload }) {
   );
 }
 
+/** The answer text with formulas drawn properly (same renderer as the Ask page), no citation links. */
+function AnswerBody({ text }: { text: string }) {
+  const blocks = useMemo(() => buildBlocks(text, [], {}), [text]);
+  const inline = (segs: Seg[]) =>
+    segs.map((g, i) =>
+      g.t === "text" ? <span key={i}>{g.v}</span>
+      : g.t === "code" ? <code key={i}>{g.v}</code>
+      : g.t === "bold" ? <strong key={i}>{g.v}</strong>
+      : g.t === "math" ? <MathText key={i} tex={g.v} />
+      : null
+    );
+  return (
+    <div className="prose-ans text-gray-800 leading-relaxed">
+      {blocks.map((b, i) =>
+        b.k === "pre" ? <pre key={i}><code>{b.v}</code></pre>
+        : b.k === "math" ? <MathText key={i} tex={b.v} display />
+        : b.k === "ul" ? <ul key={i}>{b.items.map((it, j) => <li key={j}>{inline(it)}</li>)}</ul>
+        : <p key={i}>{inline(b.segs)}</p>
+      )}
+    </div>
+  );
+}
+
 export default function AnswerCard({
   answer,
   onOpenSource,
@@ -137,7 +162,7 @@ export default function AnswerCard({
         </div>
       )}
 
-      <div className="text-gray-800 whitespace-pre-wrap leading-relaxed">{answer.answer_text}</div>
+      <AnswerBody text={answer.answer_text} />
 
       {answer.images.length > 0 && (
         <div className="mt-3 flex flex-wrap gap-3">
@@ -236,6 +261,15 @@ export default function AnswerCard({
           </div>
         )}
         <div className="text-xs uppercase text-gray-400 mb-1">All passages found, best match first</div>
+        {(() => {
+          const a = answer.sources[0]?.fused_score, b = answer.sources[1]?.fused_score;
+          if (a == null || b == null || a <= 0) return null;
+          const gap = (a - b) / a;
+          const [label, cls] = gap >= 0.1 ? ["Clear winner: the top passage leads by a wide margin.", "text-green-700"]
+            : gap >= 0.03 ? ["Moderate lead: the top passage is ahead, but not by much.", "text-amber-700"]
+            : ["Close call: the top passages score almost the same, so the order could easily change.", "text-red-700"];
+          return <p className={`text-xs mb-2 ${cls}`}>{label} (gap {(gap * 100).toFixed(1)}%)</p>;
+        })()}
         <ol className="space-y-2">
           {answer.sources.map((s) => (
             <li key={s.chunk_id} className="rounded border border-gray-200 p-2">
@@ -261,6 +295,13 @@ export default function AnswerCard({
                   Open ↗
                 </button>
               </div>
+              {s.fused_score != null && (
+                <p className="text-[11px] text-gray-400 mt-0.5">
+                  keyword {s.bm25_score != null ? s.bm25_score.toFixed(2) : "–"}
+                  {s.bm25_rank != null && ` (#${s.bm25_rank})`} · meaning {s.vector_score != null ? s.vector_score.toFixed(3) : "–"}
+                  {s.vector_rank != null && ` (#${s.vector_rank})`} · merged {s.fused_score.toFixed(4)}
+                </p>
+              )}
               <p className="text-gray-500 text-xs mt-1">{s.snippet}</p>
             </li>
           ))}

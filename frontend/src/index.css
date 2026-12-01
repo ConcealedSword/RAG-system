@@ -147,3 +147,25 @@ body {
 /* the original management screens (paths, scan & approve, file table) take Design B's card look */
 .legacy > section, .legacy > div > section { border-radius: 14px; border: 1px solid rgb(var(--c-line)); box-shadow: var(--shadow-card); }
 .legacy h2 { font-family: "Plus Jakarta Sans", sans-serif; font-weight: 700; }
+
+/* .md / .txt viewer */
+.text-hl { background: rgba(255, 190, 46, .32); box-shadow: -4px 0 0 rgba(232, 154, 0, .7); border-radius: 2px; }
+.mdview { font-size: 14.5px; line-height: 1.65; overflow-wrap: anywhere; }
+.mdview h1, .mdview h2, .mdview h3, .mdview h4 { font-weight: 650; line-height: 1.3; margin: 1.3em 0 .5em; }
+.mdview h1 { font-size: 1.7em; padding-bottom: .25em; border-bottom: 1px solid var(--line, #ddd); }
+.mdview h2 { font-size: 1.4em; padding-bottom: .2em; border-bottom: 1px solid var(--line, #ddd); }
+.mdview h3 { font-size: 1.15em; }
+.mdview p, .mdview ul, .mdview ol, .mdview blockquote, .mdview pre, .mdview table { margin: 0 0 .9em; }
+.mdview ul { list-style: disc; padding-left: 1.5em; } .mdview ol { list-style: decimal; padding-left: 1.5em; }
+.mdview li > ul, .mdview li > ol { margin: .2em 0; }
+.mdview a { color: var(--acc, #2563eb); text-decoration: underline; }
+.mdview blockquote { border-left: 3px solid var(--line2, #ccc); padding: .1em 1em; opacity: .85; }
+.mdview code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .88em; background: rgba(127,127,127,.15); padding: .1em .35em; border-radius: 4px; }
+.mdview pre { background: rgba(127,127,127,.12); border: 1px solid var(--line, #ddd); border-radius: 8px; padding: .8em 1em; overflow-x: auto; }
+.mdview pre code { background: none; padding: 0; font-size: .85em; }
+.mdview table { border-collapse: collapse; display: block; overflow-x: auto; max-width: 100%; }
+.mdview th, .mdview td { border: 1px solid var(--line2, #ccc); padding: .35em .7em; text-align: left; vertical-align: top; }
+.mdview th { background: rgba(127,127,127,.12); font-weight: 600; }
+.mdview img { max-width: 100%; }
+.mdview hr { border: 0; border-top: 1px solid var(--line, #ddd); margin: 1.4em 0; }
+.txtview p { white-space: pre-wrap; margin: 0 0 .8em; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; line-height: 1.6; overflow-wrap: anywhere; }

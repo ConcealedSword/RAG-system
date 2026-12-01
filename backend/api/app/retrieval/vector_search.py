@@ -1,7 +1,8 @@
 from qdrant_client.http import models as qmodels
 
 from ..embeddings import embed_query
-from ..qdrant_store import CHUNKS_COLLECTION, get_client
+from ..ai_provider import chunks_collection
+from ..qdrant_store import get_client
 from .scope import active_document_ids
 
 
@@ -23,7 +24,7 @@ def vector_search(query: str, project_scope: str | None, top_k: int) -> list[tup
 
     try:
         hits = get_client().search(
-            collection_name=CHUNKS_COLLECTION,
+            collection_name=chunks_collection(),
             query_vector=query_vector,
             query_filter=query_filter,
             limit=top_k,

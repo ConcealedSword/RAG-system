@@ -7,10 +7,10 @@ current provider gets its own Qdrant collection, filled from the chunk text alre
 import threading
 import time
 
-from .ai_provider import CHUNKS_COLLECTION
+from .ai_provider import chunks_collection
 from .db import get_connection
 from .embeddings import embed_texts
-from .qdrant_store import ensure_collections, upsert_chunk_vectors
+from .qdrant_store import ensure_chunks_collection, upsert_chunk_vectors
 
 BATCH = 64
 _lock = threading.Lock()
@@ -19,7 +19,7 @@ state = {"running": False, "total": 0, "done": 0, "error": None, "started_at": N
 
 def _run() -> None:
     try:
-        ensure_collections()
+        ensure_chunks_collection()
         with get_connection() as conn:
             with conn.cursor() as cur:
                 cur.execute("SELECT count(*) AS n FROM chunks")
@@ -61,9 +61,9 @@ def status() -> dict:
     from .qdrant_store import get_client
 
     out = dict(state)
-    out["collection"] = CHUNKS_COLLECTION
+    out["collection"] = chunks_collection()
     try:
-        out["points"] = get_client().count(CHUNKS_COLLECTION, exact=True).count
+        out["points"] = get_client().count(chunks_collection(), exact=True).count
     except Exception:  # noqa: BLE001
         out["points"] = 0
     with get_connection() as conn:

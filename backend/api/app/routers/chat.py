@@ -49,6 +49,10 @@ class FeedbackRequest(BaseModel):
     comment: str | None = None
 
 
+def _r(x, nd: int = 4):
+    return round(float(x), nd) if x is not None else None
+
+
 def _to_jsonable_chunks(chunks: list[dict]) -> list[dict]:
     return [
         {
@@ -56,6 +60,10 @@ def _to_jsonable_chunks(chunks: list[dict]) -> list[dict]:
             "bm25_rank": c.get("bm25_rank"),
             "vector_rank": c.get("vector_rank"),
             "fused_rank": c.get("fused_rank"),
+            # the raw numbers behind the ranks (keyword score, meaning similarity, merged score)
+            "bm25_score": _r(c.get("bm25_score")),
+            "vector_score": _r(c.get("vector_score")),
+            "fused_score": _r(c.get("fused_score"), 6),
         }
         for c in chunks
     ]
@@ -134,6 +142,9 @@ def build_query_payload(query_id: str) -> dict | None:
                 "bm25_rank": c.get("bm25_rank"),
                 "vector_rank": c.get("vector_rank"),
                 "fused_rank": c.get("fused_rank"),
+                "bm25_score": c.get("bm25_score"),      # None for answers logged before scores were kept
+                "vector_score": c.get("vector_score"),
+                "fused_score": c.get("fused_score"),
                 "cited": c["chunk_id"] in cited_chunk_ids,
             }
         )

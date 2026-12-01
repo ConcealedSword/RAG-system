@@ -5,6 +5,7 @@ import "react-pdf/dist/Page/TextLayer.css";
 import { documentPreviewUrl, documentRawUrl, getHighlightRegion } from "../../api/ingestion";
 import { escapeHtml, locatePassage } from "../../lib/locate";
 import Icon from "../Icon";
+import TextDocView from "../TextDocView";
 
 pdfjs.GlobalWorkerOptions.workerSrc = new URL("pdfjs-dist/build/pdf.worker.min.mjs", import.meta.url).toString();
 
@@ -42,6 +43,7 @@ export default function DocViewer({ target, tabs, onTab, onClose }: Props) {
   const [curPage, setCurPage] = useState(1);
 
   const isImage = target.fileType === "image";
+  const isText = target.fileType === "md" || target.fileType === "txt";
   const region = useQuery({
     queryKey: ["viewer-region", target.docId, target.chunkId, target.imageId],
     queryFn: () => getHighlightRegion(target.docId, { chunkId: target.chunkId, imageId: target.imageId }),
@@ -181,7 +183,9 @@ export default function DocViewer({ target, tabs, onTab, onClose }: Props) {
       </div>
 
       <div ref={bodyRef} onScroll={onScroll} className="flex-1 overflow-auto px-5 pt-5 pb-8">
-        {isImage ? (
+        {isText ? (
+          <TextDocView documentId={target.docId} fileType={target.fileType} chunkId={target.chunkId} chunkText={target.chunkText} highlight={target.used} />
+        ) : isImage ? (
           <div className="paperpage p-4" data-p="1">
             <img src={documentRawUrl(target.docId)} alt={target.name} className="max-w-full block" />
           </div>
@@ -214,7 +218,7 @@ export default function DocViewer({ target, tabs, onTab, onClose }: Props) {
         {loadError && <p className="text-xs text-dim text-center">{loadError}</p>}
       </div>
 
-      <div className="flex items-center gap-2.5 px-4 py-2.5 bg-paper border-t border-line text-[13px] text-soft">
+      {!isText && <div className="flex items-center gap-2.5 px-4 py-2.5 bg-paper border-t border-line text-[13px] text-soft">
         <button onClick={() => goPage(curPage - 1)} aria-label="Previous page" className="w-8 h-8 rounded-[9px] border border-line2 grid place-items-center hover:text-ink">
           <Icon name="send" className="w-4 h-4 rotate-180" />
         </button>
@@ -228,7 +232,7 @@ export default function DocViewer({ target, tabs, onTab, onClose }: Props) {
             <Icon name="sparkle" className="w-4 h-4" />Jump to highlight
           </button>
         )}
-      </div>
+      </div>}
     </aside>
   );
 }

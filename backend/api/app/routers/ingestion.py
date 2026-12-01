@@ -232,6 +232,40 @@ def preview_document(document_id: str):
     return FileResponse(pdf_path, media_type="application/pdf")
 
 
+TEXT_PREVIEW_TYPES = {"md", "txt"}
+TEXT_PREVIEW_MAX_BYTES = 2_000_000
+
+
+@router.get("/documents/{document_id}/text")
+def get_document_text(document_id: str, chunk_id: str | None = None):
+    """The text of a .md / .txt file, so the viewer can draw it as a proper page (headings, tables,
+    code) instead of a converted PDF. Optionally returns one chunk's text for highlighting."""
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute("SELECT source_path, file_type FROM documents WHERE id = %s", (document_id,))
+            row = cur.fetchone()
+            chunk_text = None
+            if chunk_id:
+                cur.execute("SELECT chunk_text FROM chunks WHERE id = %s AND document_id = %s", (chunk_id, document_id))
+                c = cur.fetchone()
+                chunk_text = c["chunk_text"] if c else None
+    if row is None:
+        raise HTTPException(status_code=404, detail="Document not found")
+    if row["file_type"] not in TEXT_PREVIEW_TYPES:
+        raise HTTPException(status_code=400, detail="Only .md and .txt files are shown as text")
+    try:
+        container_path = host_to_container_path(row["source_path"])
+    except PathOutsideMountError as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
+    if not os.path.exists(container_path):
+        raise HTTPException(status_code=404, detail="Source file is missing on disk")
+    with open(container_path, "rb") as fh:
+        raw = fh.read(TEXT_PREVIEW_MAX_BYTES + 1)
+    truncated = len(raw) > TEXT_PREVIEW_MAX_BYTES
+    text = raw[:TEXT_PREVIEW_MAX_BYTES].decode("utf-8-sig", errors="replace")
+    return {"text": text, "file_type": row["file_type"], "truncated": truncated, "chunk_text": chunk_text}
+
+
 @router.get("/documents/{document_id}/raw")
 def get_raw_document(document_id: str):
     """Streams the original source file as-is, straight from the bind

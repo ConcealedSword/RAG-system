@@ -258,7 +258,7 @@ const GROUPS: Group[] = [
         name: "Search quality: did it find the right passages?",
         plain:
           "Before the AI writes anything, the app must find the right passages. If it does not, no model can answer well. Measured by asking test questions whose right passage you know, and checking whether it comes back, and how high.",
-        where: "By eye today: Chat → Sources used lists the ranked passages; Logs → question trace shows rankings. Automatic scoring: not built yet.",
+        where: "Quality tab: write a small test set once, then run it to get Recall@k, Precision@k, MRR, nDCG and hit rate. Also Chat → Sources used and Logs → question trace show the rankings and raw scores.",
         technical:
           "Recall@k (was the right passage in the top k?), MRR (how high did it rank?), nDCG; plus RAGAS context precision (how many retrieved passages were useful) and context recall (was everything needed retrieved). Needs the same test set as answer correctness.",
       },

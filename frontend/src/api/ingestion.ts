@@ -116,3 +116,7 @@ export interface IngestProgress {
 export function getIngestProgress(): Promise<IngestProgress> {
   return apiFetch("/ingestion/progress");
 }
+
+export interface DocumentText { text: string; file_type: string; truncated: boolean; chunk_text: string | null }
+export const getDocumentText = (id: string, chunkId?: string) =>
+  apiFetch<DocumentText>(`/ingestion/documents/${id}/text${chunkId ? `?chunk_id=${encodeURIComponent(chunkId)}` : ""}`);

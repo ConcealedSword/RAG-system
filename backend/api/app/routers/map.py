@@ -14,7 +14,8 @@ from fastapi import APIRouter
 
 from ..db import get_connection
 from ..path_utils import DRIVE_MOUNT_SOURCE
-from ..qdrant_store import CHUNKS_COLLECTION, get_client
+from ..ai_provider import chunks_collection
+from ..qdrant_store import get_client
 
 router = APIRouter(prefix="/map", tags=["map"])
 
@@ -68,7 +69,7 @@ def _document_vectors(doc_ids: set[str]) -> dict[str, np.ndarray]:
     while True:
         try:
             points, offset = client.scroll(
-                collection_name=CHUNKS_COLLECTION, limit=256, offset=offset, with_vectors=True, with_payload=["document_id"]
+                collection_name=chunks_collection(), limit=256, offset=offset, with_vectors=True, with_payload=["document_id"]
             )
         except Exception:  # noqa: BLE001  collection not built yet (after switching AI provider)
             return {}

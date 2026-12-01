@@ -9,10 +9,11 @@ from qdrant_client import QdrantClient
 
 from . import ai_provider, health_monitor
 from .event_log import log_system_event
-from .routers import ai as ai_router, chat, images, ingestion, logs, map as map_router, retrieval, settings
+from .routers import ai as ai_router, chat, images, ingestion, logs, map as map_router, quality, retrieval, settings
 
 app = FastAPI(title="RAG System API")
 app.include_router(ai_router.router)
+app.include_router(quality.router)
 app.include_router(ingestion.router)
 app.include_router(retrieval.router)
 app.include_router(chat.router)

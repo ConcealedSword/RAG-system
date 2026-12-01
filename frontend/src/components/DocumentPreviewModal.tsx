@@ -5,6 +5,7 @@ import "react-pdf/dist/Page/AnnotationLayer.css";
 import "react-pdf/dist/Page/TextLayer.css";
 import { documentPreviewUrl, documentRawUrl, getHighlightRegion } from "../api/ingestion";
 import Modal from "./Modal";
+import TextDocView from "./TextDocView";
 
 pdfjs.GlobalWorkerOptions.workerSrc = new URL(
   "pdfjs-dist/build/pdf.worker.min.mjs",
@@ -58,9 +59,25 @@ export default function DocumentPreviewModal({
     );
   }
 
+  const original = (
+    <a href={documentRawUrl(documentId)} target="_blank" rel="noreferrer" className="inline-block text-xs text-blue-600 hover:underline mb-2">
+      Open original ↗
+    </a>
+  );
+
+  if (fileType === "md" || fileType === "txt") {
+    return (
+      <Modal title={`Preview — ${sourcePath}`} onClose={onClose} widthClassName="max-w-4xl">
+        {original}
+        <TextDocView documentId={documentId} fileType={fileType} chunkId={highlightTarget?.chunkId} highlight={!!highlightTarget?.chunkId} />
+      </Modal>
+    );
+  }
+
   return (
     <Modal title={`Preview — ${sourcePath}`} onClose={onClose} widthClassName="max-w-4xl">
-      {loadError && <p className="text-red-600 text-sm mb-3">{loadError}</p>}
+      {original}
+      {loadError && <p className="text-red-600 text-sm mb-3">Couldn’t show this file here ({loadError}). Use “Open original” instead.</p>}
 
       <Document
         file={documentPreviewUrl(documentId)}

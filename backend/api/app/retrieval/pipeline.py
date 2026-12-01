@@ -41,6 +41,8 @@ def _hydrate_chunks(fused: list[dict]) -> list[dict]:
                 "vector_rank": r["vector_rank"],
                 "fused_rank": r["fused_rank"],
                 "fused_score": r["fused_score"],
+                "bm25_score": r.get("bm25_score"),
+                "vector_score": r.get("vector_score"),
             }
         )
     return hydrated

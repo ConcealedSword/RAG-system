@@ -3,7 +3,7 @@ import os
 from qdrant_client import QdrantClient
 from qdrant_client.http import models as qmodels
 
-from .ai_provider import CHUNKS_COLLECTION  # derived from the embedding model
+from .ai_provider import chunks_collection
 IMAGES_COLLECTION = "images"
 
 _client = None
@@ -23,7 +23,7 @@ def delete_chunk_vectors(chunk_ids: list[str]) -> None:
     if not chunk_ids:
         return
     get_client().delete(
-        collection_name=CHUNKS_COLLECTION,
+        collection_name=chunks_collection(),
         points_selector=qmodels.PointIdsList(points=chunk_ids),
     )
 

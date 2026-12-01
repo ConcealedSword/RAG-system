@@ -29,6 +29,9 @@ export interface SourceChunk {
   bm25_rank: number | null;
   vector_rank: number | null;
   fused_rank: number | null;
+  bm25_score?: number | null;
+  vector_score?: number | null;
+  fused_score?: number | null;
   cited: boolean;
 }
 
