@@ -3,7 +3,7 @@ import os
 from qdrant_client import QdrantClient
 from qdrant_client.http import models as qmodels
 
-CHUNKS_COLLECTION = "chunks"
+from .ai_provider import CHUNKS_COLLECTION  # derived from the embedding model
 IMAGES_COLLECTION = "images"
 
 _client = None

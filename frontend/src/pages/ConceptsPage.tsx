@@ -34,12 +34,12 @@ const GROUPS: Group[] = [
           "Retrieve → augment the prompt with the retrieved chunks → generate. The model is instructed to answer only from the supplied context, so answers are grounded in and traceable to source material.",
       },
       {
-        name: "Local AI models (Ollama)",
+        name: "Choosing where the AI runs (Ollama or OpenAI)",
         plain:
-          "The AI models run on your own computer, not on someone else's servers, so your documents never leave your machine.",
+          "By default the AI models run on your own computer, so your documents never leave your machine. If you prefer, one setting in the .env file (AI_PROVIDER) points the app at the OpenAI API instead. The badge in the top bar shows which one is active; when it says cloud, your questions and the passages the app finds are sent to that service.",
         where: "The “AI model” drop-down on the Chat page, and the picture-reading AI on the Ingestion page.",
         technical:
-          "Models are served by an external Ollama instance (reached via host.docker.internal). Reasoning-capable models (deepseek-r1, qwq, qwen3, phi4-reasoning) are recommended; any other installed chat model also works. Embedding-only and vision-only models are filtered out of the chat picker.",
+          "AI_PROVIDER=ollama or portable-ollama uses an Ollama instance (reached via host.docker.internal); AI_PROVIDER=openai uses the OpenAI API (or any compatible service) with the key from .env.openai. Switching to a provider with a different embedding model needs a one-time Re-index. With Ollama: Reasoning-capable models (deepseek-r1, qwq, qwen3, phi4-reasoning) are recommended; any other installed chat model also works. Embedding-only and vision-only models are filtered out of the chat picker.",
       },
     ],
   },
@@ -163,9 +163,9 @@ const GROUPS: Group[] = [
         models: { live: "chat", note: "Installed here right now. The one you pick in the top bar is used for answers, citations, the sufficiency check and chat summaries." },
         plain:
           "The AI that reads the passages the app found and writes your answer. It also does the supporting jobs: deciding whether enough was found, linking each statement to its source, and summarising older messages in a long chat. You choose it from the drop-down in the top bar.",
-        where: "Top bar → model drop-down. Only models installed in your Ollama appear.",
+        where: "Top bar → model drop-down. Only models installed in your Ollama (or available to your OpenAI key) appear.",
         technical:
-          "Any installed Ollama chat model works. Reasoning models named in the spec (deepseek-r1 14b/32b, qwq:32b, qwen3 14b/32b, phi4-reasoning) are preferred and can show their thinking; others such as qwen2.5 or llama3.2 work without a thinking trace. Embedding-only and vision-only models are hidden from the picker. Larger models are usually more accurate but slower.",
+          "Any installed Ollama chat model works, and with OpenAI the gpt models on your account. Reasoning models named in the spec (deepseek-r1 14b/32b, qwq:32b, qwen3 14b/32b, phi4-reasoning) are preferred and can show their thinking; others such as qwen2.5 or llama3.2 work without a thinking trace. Embedding-only and vision-only models are hidden from the picker. Larger models are usually more accurate but slower.",
       },
       {
         name: "Meaning model (embeddings): bge-m3",
@@ -174,7 +174,7 @@ const GROUPS: Group[] = [
           "Turns every passage, and every question, into a list of numbers that captures its meaning. Passages whose numbers are close have similar meaning, which is how the app finds the right passage even when you use different words.",
         where: "Behind every question, and in the positions of the stars on the map.",
         technical:
-          "BAAI bge-m3 via Ollama, 1024-dimensional vectors stored in the Qdrant `chunks` collection. Changing this model means re-ingesting everything, because old and new vectors are not comparable.",
+          "BAAI bge-m3 via Ollama, 1024-dimensional vectors stored in the Qdrant `chunks` collection. With OpenAI the default is text-embedding-3-small at 1024 dimensions, kept in its own collection. Changing this model means re-embedding everything (the Re-index button does it from the stored text), because old and new vectors are not comparable.",
       },
       {
         name: "Picture-reading model (vision model)",
@@ -183,7 +183,7 @@ const GROUPS: Group[] = [
           "Looks at each picture in your files and writes a short description, so pictures can be found by a text question. You can switch it on the Ingestion page; the app then offers to re-read your pictures.",
         where: "Ingestion page → picture-reading AI picker.",
         technical:
-          "Default minicpm-v (any Ollama vision model works). Its caption is stored as an image_caption chunk and embedded like any other passage. Caption quality depends directly on this model, and a wrong caption makes the picture hard to find.",
+          "Default minicpm-v on Ollama, or gpt-4o-mini on OpenAI (any vision-capable model works). Its caption is stored as an image_caption chunk and embedded like any other passage. Caption quality depends directly on this model, and a wrong caption makes the picture hard to find.",
       },
       {
         name: "Picture fingerprint model: CLIP",

@@ -1,9 +1,9 @@
 # RAG System — Personal Notes & Project Docs RAG
 
-A local, self-hosted Retrieval-Augmented Generation system for querying
-Aloysius's AI/ML notes and project documents (scattered across Google Drive
-in mixed formats) with per-statement source citations, a visible reasoning
-trace, and inline images.
+A self-hosted Retrieval-Augmented Generation system for querying your notes and
+project documents (mixed formats) with per-statement source citations, a visible
+reasoning trace, and inline images. The AI can run fully on your own computer
+(Ollama) or through the OpenAI API.
 
 Full specs live in [Documents/](Documents/) (product spec, technical spec,
 build plan, version history). Build proceeds milestone-by-milestone per
@@ -38,10 +38,11 @@ Prerequisites:
   (Settings → Resources → File sharing). **`M:` is a VeraCrypt volume: unlock it
   BEFORE starting Docker Desktop**, otherwise containers see empty folders and
   crash (`launch.bat` now detects this and tells you).
-- Portable Ollama running and reachable at `http://localhost:11500`
-  (see `M:\Personal Projects\Portable-Ollama`).
+- An AI provider: your own [Ollama](https://ollama.com), or an OpenAI API key.
+  Nothing else is needed. See [Choose your AI provider](#choose-your-ai-provider).
 
-Double-click `launch.bat` (checks Docker/Ollama, builds, starts, waits for
+Copy `.env.example` to `.env` and set `DRIVE_MOUNT_SOURCE` to the folder holding
+your documents. Then double-click `launch.bat` (checks Docker and the AI provider, builds, starts, waits for
 the API to report healthy, opens the frontend, then gives a small menu for
 logs/stop), or run it manually:
 
@@ -49,6 +50,44 @@ logs/stop), or run it manually:
 cd "M:\Personal Projects\RAG System"
 docker compose up --build
 ```
+
+## Choose your AI provider
+
+One setting in `.env` decides where the AI runs. No portable Ollama is required.
+
+| `AI_PROVIDER` | What it uses | Needs |
+|---|---|---|
+| `ollama` (default) | Your own Ollama install at `http://localhost:11434` | Ollama running, and the models pulled (below) |
+| `portable-ollama` | The author's portable Ollama at `http://localhost:11500` | Only for the author's setup |
+| `openai` | The OpenAI API, or any OpenAI-compatible service | An API key in `.env.openai` |
+
+**Your own Ollama.** Install Ollama, then pull the embedding model and at least one chat model:
+
+```
+ollama pull bge-m3
+ollama pull qwen2.5
+ollama pull minicpm-v      # optional: reads pictures
+```
+
+Leave `AI_PROVIDER=ollama` in `.env`. Use `OLLAMA_URL` if Ollama is on another address.
+
+**OpenAI (or a compatible service).**
+
+1. Copy `.env.openai.example` to `.env.openai` and put your key in `OPENAI_API_KEY`.
+   This file is git-ignored. The key is read only by the backend and is never shown in the app, the logs or any API response.
+2. In `.env`, set `AI_PROVIDER=openai`.
+3. Restart with `launch.bat`, then open the app. The first time, click **Re-index now** on the banner: it re-embeds the text the app already stored with OpenAI's embedding model. It does not re-read your files, and at typical sizes costs a fraction of a cent.
+4. Optionally check the connection: `docker compose exec api python -m app.ai_selftest` (three tiny calls, no key printed).
+
+Defaults: `gpt-4o-mini` for chat and pictures, `text-embedding-3-small` at 1024 dimensions for embeddings.
+Other services (Azure OpenAI, LM Studio, ...) work through `OPENAI_BASE_URL`. `OPENAI_CHAT_MODELS` sets the list shown in the model picker.
+
+**Things to know about OpenAI.**
+- It is a cloud service: your questions, the passages the app finds and any pictures it reads are sent to it. The top bar shows an "OpenAI · cloud" badge, and the app asks you to confirm once.
+- The model's own "thinking" is not available, so that panel stays empty.
+- Switching provider never deletes anything. The search index for each embedding model is kept separately, so switching back is instant. Switching between `ollama` and `portable-ollama` needs no re-index.
+- The OpenAI path is tested with simulated responses only. Run the self-test above once with your real key.
+- The Health page can restart the services this app owns (database, search index, image store, and portable Ollama). It never restarts your own Ollama or OpenAI.
 
 Use `stop.bat` to stop everything — it runs
 `backend/backup-service/backup_scripts/compose-down.sh` under the hood,

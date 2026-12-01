@@ -16,6 +16,7 @@ from ..generation.conversation import (
     new_conversation_id,
 )
 from ..generation.image_linking import find_image_for_caption_chunk
+from ..ai_provider import ProviderError
 from ..generation.llm_client import chat as llm_chat
 from ..generation.models import list_available_models, supports_thinking
 from ..generation.prompting import build_answer_messages
@@ -241,12 +242,12 @@ def query(req: ChatQueryRequest):
         available = list_available_models()
     except Exception as exc:  # noqa: BLE001
         log_system_event("error", "api", {"where": "chat.list_models", "message": str(exc)})
-        raise HTTPException(status_code=502, detail="Could not reach Ollama to pick a model. Is it running?") from exc
+        raise HTTPException(status_code=502, detail="Could not reach the AI provider to pick a model. Is it running, and is the key valid?") from exc
 
     installed = set(available["recommended_reasoning_models"]) | set(available["other_installed_models"])
     model = req.model or available["default"]
     if not model or model not in installed:
-        raise HTTPException(status_code=400, detail=f"Model '{model}' is not installed in Ollama.")
+        raise HTTPException(status_code=400, detail=f"Model '{model}' is not available from the current AI provider.")
 
     conversation_id = req.conversation_id or new_conversation_id()
 
@@ -273,6 +274,9 @@ def query(req: ChatQueryRequest):
     except httpx.TimeoutException as exc:
         log_system_event("error", "api", {"where": "chat.query", "message": "model timeout", "model": model, "query": question})
         raise HTTPException(status_code=504, detail="The AI model took too long to answer. Try again, or pick a smaller model.") from exc
+    except ProviderError as exc:
+        log_system_event("error", "api", {"where": "chat.query", "message": str(exc), "model": model, "query": question})
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
     except Exception as exc:  # noqa: BLE001
         log_system_event("error", "api", {"where": "chat.query", "message": str(exc), "model": model, "query": question})
         raise HTTPException(status_code=502, detail=f"Something went wrong while answering: {exc}") from exc

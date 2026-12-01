@@ -35,14 +35,37 @@ if errorlevel 1 (
     exit /b 1
 )
 
-echo Checking portable Ollama at http://localhost:11500 ...
-powershell -NoProfile -Command "try { (Invoke-WebRequest -Uri 'http://localhost:11500/api/tags' -UseBasicParsing -TimeoutSec 3).StatusCode } catch { exit 1 }" >nul 2>&1
+set "AI_PROVIDER="
+for /f "usebackq tokens=1,* delims==" %%a in (`findstr /b /c:"AI_PROVIDER=" .env`) do set "AI_PROVIDER=%%b"
+if "%AI_PROVIDER%"=="" set "AI_PROVIDER=ollama"
+echo AI provider: %AI_PROVIDER%
+
+if /i "%AI_PROVIDER%"=="openai" (
+    findstr /b /c:"OPENAI_API_KEY=sk-" .env.openai >nul 2>&1
+    if errorlevel 1 (
+        echo [WARNING] No OpenAI key found. Copy .env.openai.example to .env.openai and put your key in it.
+        echo Continuing anyway - the Health page will show the problem.
+        echo.
+    )
+    goto after_ai_check
+)
+
+set "OLLAMA_CHECK_URL=http://localhost:11434"
+if /i "%AI_PROVIDER%"=="portable-ollama" set "OLLAMA_CHECK_URL=http://localhost:11500"
+echo Checking Ollama at %OLLAMA_CHECK_URL% ...
+powershell -NoProfile -Command "try { (Invoke-WebRequest -Uri '%OLLAMA_CHECK_URL%/api/tags' -UseBasicParsing -TimeoutSec 3).StatusCode } catch { exit 1 }" >nul 2>&1
 if errorlevel 1 (
-    echo [WARNING] Ollama does not seem to be reachable at localhost:11500.
-    echo Start it first via M:\Personal Projects\Portable-Ollama\launch.bat
+    echo [WARNING] Ollama does not seem to be reachable at %OLLAMA_CHECK_URL%.
+    if /i "%AI_PROVIDER%"=="portable-ollama" (
+        echo Start it first via M:\Personal Projects\Portable-Ollama\launch.bat
+    ) else (
+        echo Install and start Ollama ^(https://ollama.com^), then pull the models:  ollama pull bge-m3  and a chat model.
+        echo Or set AI_PROVIDER=openai in .env to use the OpenAI API instead.
+    )
     echo Continuing anyway - the api health check below will show this.
     echo.
 )
+:after_ai_check
 
 echo Starting containers ^(docker compose up --build -d^) ...
 docker compose up --build -d

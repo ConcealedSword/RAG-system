@@ -66,9 +66,12 @@ def _document_vectors(doc_ids: set[str]) -> dict[str, np.ndarray]:
     counts: dict[str, int] = {}
     offset = None
     while True:
-        points, offset = client.scroll(
-            collection_name=CHUNKS_COLLECTION, limit=256, offset=offset, with_vectors=True, with_payload=["document_id"]
-        )
+        try:
+            points, offset = client.scroll(
+                collection_name=CHUNKS_COLLECTION, limit=256, offset=offset, with_vectors=True, with_payload=["document_id"]
+            )
+        except Exception:  # noqa: BLE001  collection not built yet (after switching AI provider)
+            return {}
         for p in points:
             did = (p.payload or {}).get("document_id")
             if did not in doc_ids or p.vector is None:

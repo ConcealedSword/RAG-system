@@ -26,7 +26,7 @@ def extract_citations(model: str, answer_text: str, chunks: list[dict]) -> list[
     """
     if not chunks:
         return []
-    result = chat(model, build_claim_extraction_messages(answer_text, chunks), think=False, max_tokens=900)
+    result = chat(model, build_claim_extraction_messages(answer_text, chunks), think=False, max_tokens=900, json_mode=True)
     citations = _parse_citations_json(result["content"])
 
     # Map the short ids the model saw ("c0", "c1", ...) back to real chunk ids.

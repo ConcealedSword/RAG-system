@@ -71,7 +71,7 @@ def run_react_retrieval(query: str, model: str, project_scope: str | None = None
             )
             break
 
-        judgment_raw = chat(model, build_sufficiency_messages(current_query, chunks), think=False)
+        judgment_raw = chat(model, build_sufficiency_messages(current_query, chunks), think=False, json_mode=True)
         judgment = _parse_sufficiency_json(judgment_raw["content"])
         sufficiency_judgment = judgment.get("reasoning", "")
         sufficient = bool(judgment.get("sufficient", True))

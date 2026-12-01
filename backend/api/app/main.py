@@ -7,11 +7,12 @@ from fastapi.middleware.cors import CORSMiddleware
 from minio import Minio
 from qdrant_client import QdrantClient
 
-from . import health_monitor
+from . import ai_provider, health_monitor
 from .event_log import log_system_event
-from .routers import chat, images, ingestion, logs, map as map_router, retrieval, settings
+from .routers import ai as ai_router, chat, images, ingestion, logs, map as map_router, retrieval, settings
 
 app = FastAPI(title="RAG System API")
+app.include_router(ai_router.router)
 app.include_router(ingestion.router)
 app.include_router(retrieval.router)
 app.include_router(chat.router)
@@ -86,14 +87,8 @@ def check_blob_store() -> dict:
 
 
 def check_ollama() -> dict:
-    try:
-        base_url = os.environ["OLLAMA_BASE_URL"]
-        resp = httpx.get(f"{base_url}/api/tags", timeout=3)
-        resp.raise_for_status()
-        models = [m["name"] for m in resp.json().get("models", [])]
-        return {"ok": True, "models": models}
-    except Exception as exc:
-        return {"ok": False, "error": str(exc)}
+    """Health of the AI provider (kept under the name 'ollama' so the Health page keys stay stable)."""
+    return ai_provider.health()
 
 
 def check_drive_mount() -> dict:
@@ -124,6 +119,8 @@ def restart_service(service: str):
     import httpx
 
     container = RESTARTABLE.get(service)
+    if service == "ollama" and not ai_provider.describe()["restartable"]:
+        raise HTTPException(status_code=400, detail="This app does not manage your Ollama or OpenAI. Restart it yourself.")
     if container is None:
         raise HTTPException(status_code=404, detail=f"'{service}' cannot be restarted from here")
     url = os.environ.get("CONTROLLER_URL", "http://controller:8000")

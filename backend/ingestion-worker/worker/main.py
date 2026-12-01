@@ -8,6 +8,7 @@ from fastapi import FastAPI
 from pydantic import BaseModel
 
 from .db import get_connection
+from . import reindex
 from .pipeline import ingest_one
 from .qdrant_store import ensure_collections
 
@@ -122,6 +123,16 @@ def ingest(body: IngestRequest):
             result = ingest_one(conn, job.model_dump())
             results.append(result)
     return {"results": results}
+
+
+@app.post("/internal/reindex")
+def reindex_start():
+    return reindex.start()
+
+
+@app.get("/internal/reindex")
+def reindex_status():
+    return reindex.status()
 
 
 @app.get("/internal/health")

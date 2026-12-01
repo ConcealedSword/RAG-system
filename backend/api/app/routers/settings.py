@@ -10,9 +10,10 @@ from ..event_log import log_system_event
 
 router = APIRouter(prefix="/settings", tags=["settings"])
 
-OLLAMA_BASE_URL = os.environ["OLLAMA_BASE_URL"]
+from .. import ai_provider
+
 INGESTION_WORKER_URL = os.environ.get("INGESTION_WORKER_URL", "http://ingestion-worker:8000")
-DEFAULT_VLM = os.environ.get("VLM_MODEL", "minicpm-v")
+DEFAULT_VLM = ai_provider.DEFAULT_VLM
 
 # Used only when Ollama doesn't report capabilities for a model.
 VISION_NAME_HINTS = ("minicpm-v", "llava", "bakllava", "moondream", "vision", "-vl", "vl:", "gemma3", "granite3.2-vision")
@@ -29,7 +30,7 @@ def _norm(name: str) -> str:
 def get_current_vlm() -> str:
     with get_connection() as conn:
         with conn.cursor() as cur:
-            cur.execute("SELECT value FROM app_settings WHERE key = 'vlm_model'")
+            cur.execute("SELECT value FROM app_settings WHERE key = %s", (ai_provider.VLM_SETTING_KEY,))
             row = cur.fetchone()
     if row and isinstance(row["value"], str) and row["value"]:
         return _norm(row["value"])
@@ -37,10 +38,12 @@ def get_current_vlm() -> str:
 
 
 def _is_vision_model(name: str) -> bool:
+    if ai_provider.IS_OPENAI:
+        return True  # the OpenAI model list is already limited to chat models, which read pictures
     if name.startswith(EMBEDDING_ONLY_PREFIXES):
         return False
     try:
-        resp = httpx.post(f"{OLLAMA_BASE_URL}/api/show", json={"model": name}, timeout=5)
+        resp = httpx.post(f"{ai_provider.OLLAMA_URL}/api/show", json={"model": name}, timeout=5)
         resp.raise_for_status()
         caps = resp.json().get("capabilities")
         if isinstance(caps, list):
@@ -52,9 +55,7 @@ def _is_vision_model(name: str) -> bool:
 
 
 def _vision_models() -> list[str]:
-    resp = httpx.get(f"{OLLAMA_BASE_URL}/api/tags", timeout=5)
-    resp.raise_for_status()
-    names = [m["name"] for m in resp.json().get("models", [])]
+    names = ai_provider.openai_chat_models() if ai_provider.IS_OPENAI else ai_provider.ollama_model_names()
     seen, result = set(), []
     for n in names:
         if _is_vision_model(n) and _norm(n) not in seen:
@@ -120,7 +121,7 @@ def set_vlm_model(req: SetVlmRequest):
     try:
         allowed = _vision_models()
     except Exception as exc:  # noqa: BLE001
-        raise HTTPException(status_code=502, detail="Could not reach Ollama to check the model list.") from exc
+        raise HTTPException(status_code=502, detail="Could not reach the AI provider to check the model list.") from exc
     req.model = _norm(req.model)
     if req.model not in allowed:
         raise HTTPException(status_code=400, detail=f"'{req.model}' is not an installed image-capable model.")
@@ -129,10 +130,10 @@ def set_vlm_model(req: SetVlmRequest):
         with conn.cursor() as cur:
             cur.execute(
                 """
-                INSERT INTO app_settings (key, value) VALUES ('vlm_model', %s)
+                INSERT INTO app_settings (key, value) VALUES (%s, %s)
                 ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()
                 """,
-                (json.dumps(req.model),),
+                (ai_provider.VLM_SETTING_KEY, json.dumps(req.model)),
             )
     if previous != req.model:
         log_system_event("model_switch", "api", {"kind": "vlm", "from": previous, "to": req.model})

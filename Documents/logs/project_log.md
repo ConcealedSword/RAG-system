@@ -763,3 +763,6 @@ v1.1; approve (selectively) the 358 pending files.
 - Health: Restart buttons for Database, Search index, Image store and AI engine (portable-ollama) via a new allow-listed `controller` service that alone holds the Docker socket.
 - Concepts page: new "The models" and "Measuring accuracy" groups.
 - Sign-off: Milestones 1 and 9 signed off by the user; README and stage report updated.
+
+## 2026-12-01 SGT
+- Built the switchable AI provider (AI_PROVIDER=ollama | portable-ollama | openai): provider layer in api and worker, own Qdrant collection per embedding model, Re-index job, /ai/provider, header badge, cloud notice, provider-aware Health restart, launch.bat and README updated. Key goes in .env.openai (git-ignored). 13 mocked tests pass; live OpenAI run not done (use python -m app.ai_selftest).

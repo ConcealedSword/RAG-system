@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiFetch } from "../api/client";
 import { HealthPoint, getHealthHistory } from "../api/map";
+import { useAiProvider } from "../components/AiProviderBanner";
 
 interface Check { ok: boolean; error?: string; [k: string]: unknown }
 interface HealthResponse {
@@ -13,9 +14,10 @@ const SERVICES: { key: keyof Omit<HealthResponse, "overall_ok">; name: string; d
   { key: "postgres", name: "Database", detail: () => "PostgreSQL" },
   { key: "qdrant", name: "Search index", detail: () => "Qdrant vector search" },
   { key: "blob_store", name: "Image store", detail: () => "MinIO" },
-  { key: "ollama", name: "AI engine", detail: (h) => `Ollama · ${h.ollama.models?.length ?? 0} models` },
+  { key: "ollama", name: "AI engine", detail: (h) => `${PROVIDER_LABELS[String(h.ollama.provider)] ?? "AI"} · ${h.ollama.models?.length ?? 0} models` },
   { key: "drive_mount", name: "Documents drive", detail: (h) => `Shared folder · ${h.drive_mount.entry_count ?? 0} items` },
 ];
+const PROVIDER_LABELS: Record<string, string> = { legacy: "Ollama", ollama: "Ollama", "portable-ollama": "Portable Ollama", openai: "OpenAI" };
 const SLOTS = 40;
 /** services the restart helper is allowed to restart (the drive is not a container) */
 const RESTARTABLE = new Set(["postgres", "qdrant", "blob_store", "ollama"]);
@@ -42,6 +44,9 @@ export default function HealthPage() {
   const [restarting, setRestarting] = useState<Record<string, boolean>>({});
   const [restartMsg, setRestartMsg] = useState<Record<string, string>>({});
   const h = health.data;
+  const ai = useAiProvider().data;
+  /** your own Ollama and OpenAI are not managed by this app, so only portable Ollama gets a restart button */
+  const canRestart = (key: string) => RESTARTABLE.has(key) && (key !== "ollama" || ai?.restartable === true);
 
   const restart = async (key: string, name: string, running: boolean) => {
     if (running && !window.confirm(`${name} looks healthy. Restart it anyway?`)) return;
@@ -90,7 +95,7 @@ export default function HealthPage() {
                 </span>
               </h3>
               <p className="mt-0.5 mb-3.5 text-soft text-[13.5px]">{h ? s.detail(h) : "…"}{c && !c.ok && c.error ? ` · ${String(c.error).slice(0, 70)}` : ""}</p>
-              {RESTARTABLE.has(s.key) && (
+              {canRestart(s.key) && (
                 <div className="mb-3 flex items-center gap-3">
                   <button onClick={() => restart(s.key, s.name, !!c?.ok)} disabled={!!restarting[s.key] || !c}
                     className={`h-8 px-3.5 rounded-[9px] text-[13px] font-semibold border disabled:opacity-60 ${c && !c.ok ? "bg-red-600 border-red-600 text-white" : "bg-paper border-line2 text-soft hover:text-ink"}`}>

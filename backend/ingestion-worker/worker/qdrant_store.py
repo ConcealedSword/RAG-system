@@ -5,8 +5,8 @@ from qdrant_client.http import models as qmodels
 
 from .clip_embeddings import CLIP_EMBEDDING_DIM
 from .embeddings import EMBEDDING_DIM
+from .ai_provider import CHUNKS_COLLECTION  # derived from the embedding model
 
-CHUNKS_COLLECTION = "chunks"
 IMAGES_COLLECTION = "images"
 
 _client = None

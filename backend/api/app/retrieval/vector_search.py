@@ -21,11 +21,16 @@ def vector_search(query: str, project_scope: str | None, top_k: int) -> list[tup
         must=[qmodels.FieldCondition(key="document_id", match=qmodels.MatchAny(any=doc_ids))]
     )
 
-    hits = get_client().search(
-        collection_name=CHUNKS_COLLECTION,
-        query_vector=query_vector,
-        query_filter=query_filter,
-        limit=top_k,
-        with_payload=False,
-    )
+    try:
+        hits = get_client().search(
+            collection_name=CHUNKS_COLLECTION,
+            query_vector=query_vector,
+            query_filter=query_filter,
+            limit=top_k,
+            with_payload=False,
+        )
+    except Exception as exc:  # noqa: BLE001
+        if "not found" in str(exc).lower():
+            raise RuntimeError("The search index for this AI provider is not built yet. Use 'Re-index' on the Files page.") from exc
+        raise
     return [(str(hit.id), hit.score) for hit in hits]

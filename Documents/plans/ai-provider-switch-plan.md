@@ -1,6 +1,6 @@
 # Plan — switchable AI provider (Ollama / Portable Ollama / OpenAI)
 
-Status: **proposed, not built.** Written 2026-11-20 after the user's decisions (below). Nothing in the code changes until approved.
+Status: **built 2026-12-01** (phases 1-3 and the mocked tests). Live test with a real OpenAI key not done; run `python -m app.ai_selftest` once. Written 2026-11-20 after the user's decisions (below).
 
 ## Goal
 Anyone can run the system without knowing about the author's "Portable Ollama". One setting in `.env` chooses where the AI runs:

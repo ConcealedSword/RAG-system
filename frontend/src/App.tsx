@@ -4,6 +4,7 @@ import ConceptsPage from "./pages/ConceptsPage";
 import HealthPage from "./pages/HealthPage";
 import IngestionPage from "./pages/IngestionPage";
 import LogsPage from "./pages/LogsPage";
+import AiProviderBanner, { AiBadge } from "./components/AiProviderBanner";
 import Icon from "./components/Icon";
 import { useModel } from "./lib/model";
 import { useTheme } from "./theme";
@@ -56,6 +57,7 @@ export default function App() {
             ))}
           </nav>
           <div className="flex-1" />
+          <AiBadge />
           <label className="flex items-center gap-2 border border-line2 rounded-[9px] pl-3 pr-1.5 py-1.5 text-[13px] font-medium bg-paper" title="Which AI answers your questions">
             <i className={`w-[7px] h-[7px] rounded-full ${model ? "bg-green-600" : "bg-dim"}`} />
             <select value={model} onChange={(e) => setModel(e.target.value)} disabled={loading} aria-label="AI model"
@@ -74,6 +76,8 @@ export default function App() {
           </button>
         </div>
       </header>
+
+      {(tab === "chat" || tab === "ingestion") && <AiProviderBanner />}
 
       {tab === "chat" ? (
         <ChatPage />

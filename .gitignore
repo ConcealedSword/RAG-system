@@ -1,6 +1,7 @@
 # Secrets / local config
 .env
 .env.local
+.env.openai
 
 # Node
 node_modules/

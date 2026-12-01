@@ -1,8 +1,4 @@
-import os
-
-import httpx
-
-OLLAMA_BASE_URL = os.environ["OLLAMA_BASE_URL"]
+from .. import ai_provider
 
 # Reasoning-capable chat models named in the Technical Spec (section 2).
 # Exact Ollama tags vary by what's actually been pulled; we only ever
@@ -23,7 +19,7 @@ def supports_thinking(model: str) -> bool:
     """Only the spec's named reasoning models emit a separate thinking
     trace via Ollama's `think` field; asking a non-reasoning model for it
     is a 400 Bad Request from Ollama itself."""
-    return model in SPEC_REASONING_MODELS
+    return (not ai_provider.IS_OPENAI) and model in SPEC_REASONING_MODELS
 
 # Installed models that are never appropriate as a chat-generation
 # fallback (embedding-only or vision-captioning-only models).
@@ -44,9 +40,9 @@ def _fallback_sort_key(name: str) -> tuple:
 
 
 def _installed_model_names() -> list[str]:
-    resp = httpx.get(f"{OLLAMA_BASE_URL}/api/tags", timeout=5)
-    resp.raise_for_status()
-    return [m["name"] for m in resp.json().get("models", [])]
+    if ai_provider.IS_OPENAI:
+        return ai_provider.openai_chat_models()
+    return ai_provider.ollama_model_names()
 
 
 def list_available_models() -> dict:
@@ -55,6 +51,9 @@ def list_available_models() -> dict:
     general-purpose model as a fallback so the picker isn't empty before
     those are pulled."""
     installed = _installed_model_names()
+    if ai_provider.IS_OPENAI:
+        # no "reasoning model" tiers here: the account's own list, in the order given
+        return {"recommended_reasoning_models": [], "other_installed_models": installed, "default": installed[0] if installed else None}
     installed_set = set(installed)
 
     recommended = [m for m in SPEC_REASONING_MODELS if m in installed_set]

@@ -17,6 +17,9 @@ services:
     build:
       context: ./backend/api
     container_name: rag-api
+    env_file:
+      - path: .env.openai
+        required: false
     ports:
       - "${API_PORT}:8000"
     environment:
@@ -31,7 +34,12 @@ services:
       - MINIO_ROOT_USER=${MINIO_ROOT_USER}
       - MINIO_ROOT_PASSWORD=${MINIO_ROOT_PASSWORD}
       - MINIO_BUCKET=${MINIO_BUCKET}
-      - OLLAMA_BASE_URL=${OLLAMA_BASE_URL}
+      - OLLAMA_BASE_URL=${OLLAMA_BASE_URL:-}
+      - AI_PROVIDER=${AI_PROVIDER:-}
+      - OLLAMA_URL=${OLLAMA_URL:-}
+      - PORTABLE_OLLAMA_URL=${PORTABLE_OLLAMA_URL:-}
+      - EMBEDDING_MODEL=${EMBEDDING_MODEL:-}
+      - EMBEDDING_DIMENSIONS=${EMBEDDING_DIMENSIONS:-1024}
       - DRIVE_MOUNT_TARGET=${DRIVE_MOUNT_TARGET}
       - DRIVE_MOUNT_SOURCE=${DRIVE_MOUNT_SOURCE}
       - INGESTION_WORKER_URL=http://ingestion-worker:8000
@@ -50,6 +58,9 @@ services:
     build:
       context: ./backend/ingestion-worker
     container_name: rag-ingestion-worker
+    env_file:
+      - path: .env.openai
+        required: false
     environment:
       - POSTGRES_HOST=postgres
       - POSTGRES_PORT=5432
@@ -62,7 +73,12 @@ services:
       - MINIO_ROOT_USER=${MINIO_ROOT_USER}
       - MINIO_ROOT_PASSWORD=${MINIO_ROOT_PASSWORD}
       - MINIO_BUCKET=${MINIO_BUCKET}
-      - OLLAMA_BASE_URL=${OLLAMA_BASE_URL}
+      - OLLAMA_BASE_URL=${OLLAMA_BASE_URL:-}
+      - AI_PROVIDER=${AI_PROVIDER:-}
+      - OLLAMA_URL=${OLLAMA_URL:-}
+      - PORTABLE_OLLAMA_URL=${PORTABLE_OLLAMA_URL:-}
+      - EMBEDDING_MODEL=${EMBEDDING_MODEL:-}
+      - EMBEDDING_DIMENSIONS=${EMBEDDING_DIMENSIONS:-1024}
       - DRIVE_MOUNT_TARGET=${DRIVE_MOUNT_TARGET}
       - DRIVE_MOUNT_SOURCE=${DRIVE_MOUNT_SOURCE}
       - PARSE_TIMEOUT_SECONDS=60
