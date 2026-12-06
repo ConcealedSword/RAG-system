@@ -102,10 +102,18 @@ const GROUPS: Group[] = [
       {
         name: "Hybrid search and Reciprocal Rank Fusion (RRF)",
         plain:
-          "The app runs both searches and merges the two ranked lists. A passage that either method puts near the top scores well, without having to compare their incompatible scoring systems.",
+          "The app searches active document passages in two ways: keywords find matching terms, while vector search finds similar meaning. It combines the ranked lists using Reciprocal Rank Fusion (RRF), then sends the highest-ranked passages onward as context for the answer. A passage found by both searches can benefit from both rankings.",
         where: "Chat → Sources used → “All passages found, best match first”.",
         technical:
           "fused_score = Σ 1 / (60 + rank) across the BM25 and vector lists (k = 60); top-10 returned from 30 candidates per method. Each chunk keeps its bm25_rank, vector_rank and fused_rank for auditing.",
+      },
+      {
+        name: "Maximum Marginal Relevance (MMR)",
+        plain:
+          "MMR selects passages that are relevant to the question while avoiding passages that repeat information already selected. This can make room for different useful sources, but too much diversity can push out relevant details.",
+        where: "Quality page: optional MMR comparison for retrieval tests. Normal chat does not use MMR.",
+        technical:
+          "MMR balances query relevance against similarity to already selected chunks. It is a selection method, not Mean Reciprocal Rank (MRR), which measures the rank of the first expected result.",
       },
       {
         name: "The knowledge map",
@@ -151,6 +159,37 @@ const GROUPS: Group[] = [
         where: "The “Open” links in Sources used, the images in answers, and the Open button on the Ingestion page.",
         technical:
           "PDFs render natively (react-pdf). Word, PowerPoint, Excel, CSV, Markdown and text files are converted to PDF with LibreOffice and cached. The cited passage is located by matching the chunk's text against each page's text layer (ignoring case, spacing and punctuation) and highlighting the matching words; pictures get a bounding-box overlay. If the words can't be matched, the cited page is shown instead.",
+      },
+    ],
+  },
+  {
+    title: "Turning answers into videos",
+    blurb: "How Explainroo turns a sourced chat answer into a narrated walkthrough.",
+    concepts: [
+      {
+        name: "From answer to storyboard",
+        plain:
+          "When you click Generate video, the chat model gets the question, the answer, and the passages the app found. It aims to tell one story across the scenes. It introduces the base product once, then adds improvements as new problems come up. A closing recap explains what each improvement is useful for.",
+        where: "Chat: Generate video below an answer with retrieved passages. Use the answer's sources to check the facts in the video.",
+        technical:
+          "The backend sends excerpts from up to four passages, preferring passages cited by the answer. It validates the model's JSON storyboard with Pydantic. The storyboard has a base introduction and two to four improvement scenes. Each pairs a problem and an improvement with timed visual labels. A separate explanation scene can animate a process diagram or a bar chart, or work through a formula with sample inputs. The renderer uses the benefit from each improvement to assemble the conclusion.",
+      },
+      {
+        name: "Narration, timing, and rendering",
+        plain:
+          "The storyboard supplies the words and labels. A local voice reads the script, and speech recognition estimates when the words are spoken. Those timings bring the diagrams on screen as the narration explains them. English captions follow the narration on screen and are included in the MP4 download.",
+        where: "Chat: the video player appears below the original answer. Reopen the chat to find the same video.",
+        technical:
+          "The Windows render worker creates script.md, scenes.js, and video.json. It uses three fixed visual layouts with timed reveals on a vertical canvas. Explainroo uses Kokoro for narration, Whisper for word timing, Chrome to draw frames, and FFmpeg to encode the MP4. The video and caption files stay on M: in video-jobs, under the answer ID.",
+        models: { items: ["Explainroo", "Kokoro", "Whisper", "Chrome", "FFmpeg"] },
+      },
+      {
+        name: "What the progress indicator measures",
+        plain:
+          "Chat shows when the storyboard is being written, when the job is waiting, and when the renderer is preparing scenes, making narration, drawing frames, or exporting the files. The timer counts from when the job started. The percentage measures frames drawn, so the job can still be exporting after the frames are finished.",
+        where: "Chat: the progress panel replaces the Generate video button while the video runs. A failed job shows a message and a Retry video button.",
+        technical:
+          "The API and the render worker write the current stage to the answer's status.json. The frontend checks GET /videos/{query_id} about every 2.5 seconds while the job is active. Frame progress comes from Explainroo's reported rendered and total frame counts.",
       },
     ],
   },
@@ -215,21 +254,29 @@ const GROUPS: Group[] = [
   {
     title: "Measuring accuracy",
     blurb:
-      "How you can tell whether the output is right, and whether the input was read correctly. Each item says whether the app does it today. Honest summary: you can check any answer by hand through its sources, and your thumbs-up/down is recorded, but automatic scoring is not built yet.",
+      "The Quality page scores retrieval against expected sources and offers experimental answer-quality scoring. You can also inspect answers and provide feedback.",
     concepts: [
+      {
+        name: "RAGAS (testing answer quality)",
+        plain:
+          "RAGAS is a toolkit for evaluating RAG systems. It can use a judge model to estimate whether an answer is supported by the retrieved passages (faithfulness) and whether it addresses the question (answer relevancy). These scores are estimates, not proof that an answer is correct.",
+        where: "Quality page: opt in to an experimental answer-quality run. Scores can fail and should be checked against the passages.",
+        technical:
+          "Faithfulness checks claims against retrieved context. Answer relevancy generates questions from the answer and compares their embeddings with the original question. The local judge is gpt-oss:20b with nomic-embed-text embeddings.",
+      },
       {
         name: "Output: faithfulness (is every claim backed by the sources?)",
         plain:
-          "The most important check for a RAG app. Take each statement in the answer and ask: does the passage it cites actually say that? The score is the share of statements that are supported. A low score means the AI made something up.",
-        where: "By hand today: Chat → click a source to open the document with the passage highlighted. Automatic scoring: not built yet.",
+          "Check whether the answer's statements are supported by the retrieved passages. A low score suggests that some claims lack support; a high score does not prove that the source itself is correct.",
+        where: "Check sources manually in Chat or try experimental RAGAS scoring on the Quality page.",
         technical:
-          "RAGAS-style faithfulness: extract statements, have a judge model verify each against the retrieved context, score = supported / total. The app already extracts statements and links them to passages (the citation pass), which is the first half of this.",
+          "RAGAS faithfulness extracts statements and asks a judge model to check them against the retrieved context; score = supported / total. The app's separate citation pass is not a faithfulness score.",
       },
       {
         name: "Output: answer relevance (does it answer the question asked?)",
         plain:
           "An answer can be fully supported by the files and still miss the point. This check scores how directly the answer addresses your question.",
-        where: "By reading today. Automatic scoring: not built yet.",
+        where: "Check by reading, or try experimental RAGAS scoring on the Quality page.",
         technical:
           "Judge-model rating, or RAGAS answer relevance: generate questions from the answer and measure their embedding similarity to the original question.",
       },
@@ -252,7 +299,7 @@ const GROUPS: Group[] = [
         plain:
           "Your own verdict on each answer, with an optional comment. Over time, the share of thumbs-up is a simple real-world accuracy measure.",
         where: "Under every answer. Stored, and visible on the Logs page (feedback stream, CSV export).",
-        technical: "Stored per query with the comment; filterable and exportable. This is the one accuracy signal that is fully built today.",
+        technical: "Stored per query with the comment; filterable and exportable. Feedback is a user signal, not an automatic accuracy measurement.",
       },
       {
         name: "Search quality: did it find the right passages?",
@@ -260,7 +307,7 @@ const GROUPS: Group[] = [
           "Before the AI writes anything, the app must find the right passages. If it does not, no model can answer well. Measured by asking test questions whose right passage you know, and checking whether it comes back, and how high.",
         where: "Quality tab: write a small test set once, then run it to get Recall@k, Precision@k, MRR, nDCG and hit rate. Also Chat → Sources used and Logs → question trace show the rankings and raw scores.",
         technical:
-          "Recall@k (was the right passage in the top k?), MRR (how high did it rank?), nDCG; plus RAGAS context precision (how many retrieved passages were useful) and context recall (was everything needed retrieved). Needs the same test set as answer correctness.",
+          "The Quality page calculates hit rate, recall, precision, MRR and nDCG against expected documents or passages. RAGAS context metrics and reference-answer correctness are not implemented.",
       },
       {
         name: "Input: was the text read correctly?",
@@ -337,7 +384,7 @@ const GROUPS: Group[] = [
         name: "Automatic backups",
         plain: "Your database, search index and extracted pictures are copied to a backup folder every 2 hours, and old copies are cleared out automatically.",
         where: "The backup folder in the project, and “backup” entries on the Logs page.",
-        technical: "Postgres dump + per-collection Qdrant snapshots + MinIO tarball; BACKUP_INTERVAL_SECONDS (7200) and BACKUP_RETENTION (20).",
+        technical: "Postgres dump + per-collection Qdrant snapshots + MinIO tarball; BACKUP_INTERVAL_SECONDS (7200) and BACKUP_RETENTION (10).",
       },
     ],
   },
@@ -356,12 +403,6 @@ const GROUPS: Group[] = [
         plain: "Pictures are stored with a visual fingerprint, but right now they're found through their written descriptions, not by looking at the picture itself.",
         where: "—",
         technical: "CLIP (clip-ViT-B-32) image vectors are written to the Qdrant `images` collection; retrieval only queries the text `chunks` collection today.",
-      },
-      {
-        name: "Automatic answer-quality scoring",
-        plain: "A checker that scores whether each answer really matches its sources. The database table for it exists, but nothing fills it in yet.",
-        where: "—",
-        technical: "RAGAS-style faithfulness/groundedness metrics; the `evaluations` table and POST /evaluation/run are specified but not implemented.",
       },
       {
         name: "Knowledge-graph search",

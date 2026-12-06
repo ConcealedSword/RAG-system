@@ -67,8 +67,72 @@ if errorlevel 1 (
 )
 :after_ai_check
 
-echo Starting containers ^(docker compose up --build -d^) ...
-docker compose up --build -d
+if not exist "C:\Program Files\Git\bin\bash.exe" (
+    echo [ERROR] Git Bash is required for safe portable handoff. Startup stopped.
+    pause
+    exit /b 1
+)
+for /f "delims=" %%c in ('docker compose ps --status running -q api') do (
+    powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0backend\backup-service\backup_scripts\portable-state.ps1" -Mode CheckOwner >nul 2>&1
+    if not errorlevel 1 goto start_app
+)
+
+echo Selecting the latest complete backup on M:...
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0backend\backup-service\backup_scripts\portable-state.ps1" -Mode Prepare -UseLatestBackup
+if errorlevel 1 (
+    echo [ERROR] Backup selection failed. The app was not started.
+    pause
+    exit /b 1
+)
+set "PORTABLE_TS="
+set /p PORTABLE_TS=<"%~dp0portable-handoff-action.txt"
+if not defined PORTABLE_TS exit /b 1
+
+echo Stopping application writers before restoring %PORTABLE_TS%...
+docker compose stop frontend api ingestion-worker backup
+if errorlevel 1 exit /b 1
+docker compose build backup
+if errorlevel 1 exit /b 1
+docker compose up -d --no-deps postgres qdrant blob-store
+if errorlevel 1 exit /b 1
+set STORAGE_READY=0
+for /l %%i in (1,1,30) do (
+    if "!STORAGE_READY!"=="0" (
+        docker compose exec -T postgres pg_isready -h 127.0.0.1 >nul 2>&1
+        if not errorlevel 1 (
+            docker compose run --rm --no-deps -T backup curl -sf http://qdrant:6333/readyz >nul 2>&1
+            if not errorlevel 1 set STORAGE_READY=1
+        )
+        if "!STORAGE_READY!"=="0" powershell -NoProfile -Command "Start-Sleep -Seconds 2"
+    )
+)
+if not "%STORAGE_READY%"=="1" (
+    echo [ERROR] Storage services were not ready. Startup stopped.
+    pause
+    exit /b 1
+)
+
+:do_restore
+echo yes| "C:\Program Files\Git\bin\bash.exe" -lc "./backend/backup-service/backup_scripts/restore.sh %PORTABLE_TS%"
+if errorlevel 1 (
+    echo [ERROR] Restore failed. Startup stopped to protect your data.
+    pause
+    exit /b 1
+)
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0backend\backup-service\backup_scripts\portable-state.ps1" -Mode Activate
+if errorlevel 1 exit /b 1
+
+:start_app
+
+set "RAG_HOST_ID="
+for /f "delims=" %%h in ('powershell -NoProfile -Command "(Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Cryptography').MachineGuid"') do set "RAG_HOST_ID=%%h"
+if not defined RAG_HOST_ID (
+    echo [ERROR] Could not determine this computer identity. Startup stopped.
+    exit /b 1
+)
+
+echo Starting containers ^(docker compose up --build -d --renew-anon-volumes^) ...
+docker compose up --build -d --renew-anon-volumes
 if errorlevel 1 (
     echo [ERROR] docker compose failed to start. See output above.
     pause
@@ -76,31 +140,19 @@ if errorlevel 1 (
 )
 
 echo.
+powershell -NoProfile -Command "Start-Process -FilePath node.exe -ArgumentList 'backend/video-worker/worker.mjs' -WorkingDirectory (Get-Location).Path -WindowStyle Hidden"
 echo Waiting for the API to become healthy...
 set API_READY=0
 for /l %%i in (1,1,30) do (
     if "!API_READY!"=="0" (
-        powershell -NoProfile -Command "try { (Invoke-WebRequest -Uri 'http://localhost:8100/health' -UseBasicParsing -TimeoutSec 3).StatusCode } catch { exit 1 }" >nul 2>&1
+        powershell -NoProfile -Command "try { if (-not (Invoke-RestMethod -Uri 'http://localhost:8100/health' -TimeoutSec 3).overall_ok) { exit 1 } } catch { exit 1 }" >nul 2>&1
         if not errorlevel 1 (
             set API_READY=1
         ) else (
-            timeout /t 2 >nul
+            powershell -NoProfile -Command "Start-Sleep -Seconds 2"
         )
     )
 )
-
-set "RESTORE_TS="
-if not "%API_READY%"=="1" goto after_recover
-if not exist "C:\Program Files\Git\bin\bash.exe" goto after_recover
-for /f "tokens=2 delims==" %%t in ('"C:\Program Files\Git\bin\bash.exe" -lc "./backend/backup-service/backup_scripts/auto-recover.sh" 2^>nul') do set "RESTORE_TS=%%t"
-if not defined RESTORE_TS goto after_recover
-echo.
-echo [WARNING] The database is EMPTY, but backup !RESTORE_TS! contains your data.
-choice /c YN /m "Restore it now"
-if errorlevel 2 goto after_recover
-echo yes| "C:\Program Files\Git\bin\bash.exe" -lc "./backend/backup-service/backup_scripts/restore.sh !RESTORE_TS!"
-docker compose restart api ingestion-worker
-:after_recover
 
 echo.
 if "%API_READY%"=="1" (
@@ -141,8 +193,13 @@ start "" http://localhost:3110
 goto menu
 
 :do_stop
-docker compose down
-echo Stack stopped.
+call "%~dp0stop.bat"
+if errorlevel 1 (
+    echo [ERROR] Safe shutdown failed. The stack may still be running; check the messages above.
+    pause
+    exit /b 1
+)
+echo Stack stopped after backup.
 pause
 exit /b 0
 

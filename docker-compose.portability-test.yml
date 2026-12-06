@@ -1,0 +1,53 @@
+# Isolated restore verification only. Never use this project for live work.
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: rag
+      POSTGRES_PASSWORD: isolated-test-only
+      POSTGRES_DB: rag
+    volumes:
+      - test-postgres:/var/lib/postgresql/data
+  qdrant:
+    image: qdrant/qdrant:v1.18.2
+    volumes:
+      - test-qdrant:/qdrant/storage
+  blob-store:
+    image: bitnamilegacy/minio:2025.7.23
+    user: "0"
+    environment:
+      MINIO_ROOT_USER: isolated-test
+      MINIO_ROOT_PASSWORD: isolated-test-only
+    volumes:
+      - test-blob:/bitnami/minio/data
+  backup:
+    image: rag-system-backup
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: "5432"
+      POSTGRES_USER: rag
+      POSTGRES_PASSWORD: isolated-test-only
+      POSTGRES_DB: rag
+      QDRANT_HOST: qdrant
+      QDRANT_PORT: "6333"
+      BACKUP_RETENTION: "1000"
+      RAG_HOST_ID: ${RAG_HOST_ID:-}
+    volumes:
+      - ./test-fixtures/portable-test-new/backup:/backup
+      - ./test-fixtures/portable-test-new:/handoff:ro
+      - ./backend/backup-service/backup_scripts:/scripts:ro
+      - test-blob:/minio-data
+    command: ["sleep", "infinity"]
+  frontend:
+    image: rag-system-backup
+    command: ["sleep", "infinity"]
+  api:
+    image: rag-system-backup
+    command: ["sleep", "infinity"]
+  ingestion-worker:
+    image: rag-system-backup
+    command: ["sleep", "infinity"]
+volumes:
+  test-postgres:
+  test-qdrant:
+  test-blob:

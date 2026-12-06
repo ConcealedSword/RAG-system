@@ -6,7 +6,8 @@
 | Technical Spec | [notes-rag-technical-spec.md](notes-rag-technical-spec.md) | Stack, models, architecture, data model, API, NFRs |
 | Build Plan | [notes-rag-build-plan.md](notes-rag-build-plan.md) | Milestones and checkpoints |
 | Version History | [notes-rag-version-history.md](notes-rag-version-history.md) | Spec revision log |
-| Architecture diagrams | [architecture/](architecture/) | System architecture, [use-case diagram](architecture/use-case-diagram.md), [flowcharts](architecture/flowcharts.md) |
+| App release history | [APP_VERSION_HISTORY.md](APP_VERSION_HISTORY.md) | App versions and completed changes |
+| Architecture diagrams | [architecture/](architecture/) | System architecture, [database relationships](architecture/database-diagram.md), [use-case diagram](architecture/use-case-diagram.md), [flowcharts](architecture/flowcharts.md) |
 | Manuals | [manuals/](manuals/) | How to run the stack ([running-the-stack.md](manuals/running-the-stack.md)) and how to use the app ([using-the-app.md](manuals/using-the-app.md)) |
 | Blueprint | [blueprint/](blueprint/) | End-to-end design blueprint tying specs together |
 | Tech spec (build-facing) | [tech-spec/](tech-spec/) | Pointer to the authoritative technical spec + build notes |

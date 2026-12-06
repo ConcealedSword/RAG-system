@@ -6,12 +6,20 @@
 set -uo pipefail
 
 BACKUP_ROOT="${BACKUP_ROOT:-/backup}"
-RETENTION="${BACKUP_RETENTION:-20}"
+RETENTION="${BACKUP_RETENTION:-10}"
 MINIO_DATA_DIR="${MINIO_DATA_DIR:-/minio-data}"
 TIMESTAMP=$(date -u +%Y%m%dT%H%M%SZ)
-DEST="$BACKUP_ROOT/$TIMESTAMP"
+PUBLISHED_DEST="$BACKUP_ROOT/$TIMESTAMP"
 
 log() { echo "[backup $TIMESTAMP] $*"; }
+
+# Never let a stale or unregistered computer publish over portable backups.
+HANDOFF_STATE="${HANDOFF_STATE:-/handoff/portable-handoff.json}"
+if [ -z "${RAG_HOST_ID:-}" ] || [ ! -f "$HANDOFF_STATE" ] ||
+   ! jq -e --arg host "$RAG_HOST_ID" '.status == "running" and .owner == $host' "$HANDOFF_STATE" >/dev/null 2>&1; then
+    log "ERROR: this PC does not own the active portable handoff; backup refused"
+    exit 1
+fi
 
 # Best-effort: also record backup events in the app's system_events table so
 # they show up on the Logs page. Never allowed to break or fail the backup.
@@ -36,11 +44,16 @@ fail() {
 # empty backup every 2 hours would eventually push out the good ones.
 DOC_COUNT=$(PGPASSWORD="$POSTGRES_PASSWORD" psql -h "$POSTGRES_HOST" -p "$POSTGRES_PORT" -U "$POSTGRES_USER"     -d "$POSTGRES_DB" -Atc "SELECT count(*) FROM documents" 2>/dev/null || echo "")
 if [ "$DOC_COUNT" = "0" ]; then
-    log "database has 0 documents - skipping backup so older backups with data are kept"
-    exit 0
+    log "ERROR: database has 0 documents - refusing backup to protect older backups"
+    exit 1
+fi
+if ! [[ "$DOC_COUNT" =~ ^[0-9]+$ ]]; then
+    log "ERROR: unable to verify the database document count - backup aborted"
+    exit 1
 fi
 
-mkdir -p "$DEST/qdrant" || fail "could not create $DEST"
+DEST=$(mktemp -d "$BACKUP_ROOT/.$TIMESTAMP.XXXXXX") || exit 1
+mkdir "$DEST/qdrant" || fail "could not create backup staging directory"
 log "starting backup run"
 log_db other backup_started
 
@@ -58,7 +71,7 @@ COLLECTIONS=$(curl -sf "$QDRANT_URL/collections" | jq -r '.result.collections[].
     || fail "could not list qdrant collections"
 
 if [ -z "$COLLECTIONS" ]; then
-    log "WARNING: no qdrant collections found (nothing ingested yet?) — continuing"
+    log "WARNING: no qdrant collections found (nothing ingested yet?) â€” continuing"
 fi
 
 for COLLECTION in $COLLECTIONS; do
@@ -73,7 +86,7 @@ for COLLECTION in $COLLECTIONS; do
 done
 
 # 3. MinIO data tarball (raw data directory, mounted read-write from the
-# blob-data volume — MinIO single-node file storage is safe to tar while
+# blob-data volume â€” MinIO single-node file storage is safe to tar while
 # running as long as no write is mid-flight, acceptable for this tool's
 # personal, low-concurrency use)
 if ! tar -czf "$DEST/minio.tar.gz" -C "$MINIO_DATA_DIR" .; then
@@ -81,7 +94,18 @@ if ! tar -czf "$DEST/minio.tar.gz" -C "$MINIO_DATA_DIR" .; then
 fi
 log "minio tarball ok ($(du -h "$DEST/minio.tar.gz" | cut -f1))"
 
+# Only publish a successful backup after each archive can be read.
+pg_restore --list "$DEST/postgres.dump" >/dev/null || fail "database dump verification failed"
+tar -tzf "$DEST/minio.tar.gz" >/dev/null || fail "image archive verification failed"
+for SNAPSHOT in "$DEST"/qdrant/*.snapshot; do
+    [ -e "$SNAPSHOT" ] || fail "no Qdrant snapshots found"
+    tar -tf "$SNAPSHOT" >/dev/null || fail "Qdrant snapshot verification failed"
+done
+
+mv -T -- "$DEST" "$PUBLISHED_DEST" || fail "could not publish verified backup"
+DEST="$PUBLISHED_DEST"
 log "backup run complete: $DEST"
+echo "BACKUP_TIMESTAMP=$TIMESTAMP"
 log_db other backup_completed
 
 # 4. Prune backups beyond retention (oldest first, by timestamp-sorted dir name)

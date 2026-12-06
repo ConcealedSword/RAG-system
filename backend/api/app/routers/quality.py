@@ -1,4 +1,5 @@
 import json
+import subprocess
 import time
 
 from fastapi import APIRouter, HTTPException
@@ -9,6 +10,9 @@ from ..db import get_connection
 from ..event_log import log_system_event
 from ..quality_metrics import average, rank_items, score_question
 from ..retrieval.pipeline import retrieve
+from ..generation.react_loop import run_react_retrieval
+from ..generation.prompting import build_answer_messages
+from ..generation.llm_client import chat
 
 router = APIRouter(prefix="/quality", tags=["quality"])
 
@@ -173,6 +177,10 @@ def suggestions():
 # ---- runs ------------------------------------------------------------------------------------------
 class RunRequest(BaseModel):
     k: int = 10
+    use_mmr: bool = False
+    answer_quality: bool = False
+    answer_model: str | None = None
+    limit: int | None = None
 
 
 def _doc_info(ids: list[str]) -> dict[str, dict]:
@@ -189,46 +197,91 @@ def _doc_info(ids: list[str]) -> dict[str, dict]:
 
 @router.post("/run")
 def run(body: RunRequest):
-    """Runs every test question through retrieval only (no answer writing) and scores it."""
+    """Score retrieval and, optionally, generated answers; checkpoint every question."""
     _need_tables()
     k = max(1, min(body.k, 30))
     questions = list_questions()
+    if body.limit is not None:
+        if not 1 <= body.limit <= 50:
+            raise HTTPException(status_code=400, detail="Question limit must be between 1 and 50.")
+        questions = questions[:body.limit]
+    if body.answer_quality and not body.answer_model:
+        raise HTTPException(status_code=400, detail="Select an answer model first.")
     if not questions:
         raise HTTPException(status_code=400, detail="Add at least one test question first.")
 
     started = time.monotonic()
     per_question, scored = [], []
+    provider_info = ai_provider.describe()
+    def summary(status: str) -> dict:
+        metrics = average(scored)
+        metrics.update(use_mmr=body.use_mmr, status=status, completed=len(per_question), retrieval_scored=len(scored))
+        if body.answer_quality:
+            metrics.update(answer_model=body.answer_model, judge_model="gpt-oss:20b")
+            for metric in ("faithfulness", "answer_relevancy"):
+                values = [r["answer_quality"].get(metric) for r in per_question if isinstance(r.get("answer_quality", {}).get(metric), (int, float))]
+                metrics[metric] = sum(values) / len(values) if values else None
+                metrics[metric + "_count"] = len(values)
+        return metrics
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                "INSERT INTO eval_runs (provider, embedding_model, k, question_count, metrics, per_question) VALUES (%s, %s, %s, %s, %s, %s) RETURNING id, started_at",
+                (provider_info["label"], provider_info["embedding_model"], k, len(questions), json.dumps(summary("running")), "[]"),
+            )
+            row = cur.fetchone()
+    def checkpoint(status: str) -> dict:
+        metrics = summary(status)
+        with get_connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute("UPDATE eval_runs SET metrics = %s, per_question = %s WHERE id = %s", (json.dumps(metrics), json.dumps(per_question), row["id"]))
+        return metrics
     for q in questions:
         level = q["match_level"]
         expected = {e["chunk_id"] if level == "passage" else e["document_id"] for e in q["expected"]}
         try:
-            retrieved = retrieve(q["question"], None, top_k=k)
+            if body.answer_quality:
+                retrieved = run_react_retrieval(q["question"], body.answer_model, top_k=k, use_mmr=body.use_mmr)["final_chunks"]
+            else:
+                retrieved = retrieve(q["question"], None, top_k=k, use_mmr=body.use_mmr)
         except Exception as exc:  # noqa: BLE001
             log_system_event("error", "api", {"where": "quality.run", "message": str(exc)})
-            raise HTTPException(status_code=502, detail=f"Retrieval failed: {exc}") from exc
+            per_question.append({"question_id": q["id"], "question": q["question"], "level": level,
+                                 "expected": [e["name"] for e in q["expected"]], "expected_files": [], "top_results": [],
+                                 "first_relevant_rank": None, "hit": 0.0, "recall": 0.0, "precision": 0.0, "mrr": 0.0, "ndcg": 0.0,
+                                 "retrieval_error": str(exc)})
+            checkpoint("running")
+            continue
         ranked_docs = rank_items(retrieved, "document")
-        s = score_question(rank_items(retrieved, level), expected, k)
+        any_expected = q.get("note") == "expected:any"
+        s = score_question(rank_items(retrieved, level), expected, k, any_expected=any_expected)
         scored.append(s)
         info = _doc_info(ranked_docs[:3] + [e["document_id"] for e in q["expected"]])
-        per_question.append({
-            "question_id": q["id"], "question": q["question"], "level": level,
+        result = {
+            "question_id": q["id"], "question": q["question"], "level": level, "expected_mode": "any" if any_expected else "all",
             "expected": [e["name"] for e in q["expected"]],
             "expected_files": [info[e["document_id"]] for e in q["expected"] if e["document_id"] in info],
             "top_results": [info[d] for d in ranked_docs[:3] if d in info],
-            **s})
+            **s}
+        if body.answer_quality:
+            try:
+                result["contexts"] = [{"document_id": c["document_id"], "chunk_id": c["chunk_id"], "text": c["chunk_text"]} for c in retrieved]
+                answer = chat(body.answer_model, build_answer_messages(q["question"], retrieved), think=False)["content"]
+                worker = subprocess.run(
+                    ["/opt/ragas/bin/python", "-m", "app.ragas_worker"],
+                    input=json.dumps({"question": q["question"], "answer": answer, "contexts": [c["chunk_text"] for c in retrieved]}),
+                    text=True, capture_output=True, timeout=600, check=True,
+                )
+                result["answer"] = answer
+                result["answer_quality"] = json.loads(worker.stdout)
+            except Exception as exc:
+                result["answer_quality"] = {"error": str(exc)}
+        per_question.append(result)
+        checkpoint("running")
 
-    metrics = average(scored)
-    info = ai_provider.describe()
-    with get_connection() as conn:
-        with conn.cursor() as cur:
-            cur.execute(
-                "INSERT INTO eval_runs (provider, embedding_model, k, question_count, metrics, per_question) "
-                "VALUES (%s, %s, %s, %s, %s, %s) RETURNING id, started_at",
-                (info["label"], info["embedding_model"], k, len(questions), json.dumps(metrics), json.dumps(per_question)),
-            )
-            row = cur.fetchone()
-    return {"id": str(row["id"]), "started_at": row["started_at"].isoformat(), "provider": info["label"],
-            "embedding_model": info["embedding_model"], "k": k, "question_count": len(questions),
+    metrics = checkpoint("complete")
+    return {"id": str(row["id"]), "started_at": row["started_at"].isoformat(), "provider": provider_info["label"],
+            "embedding_model": provider_info["embedding_model"], "k": k, "question_count": len(questions),
             "metrics": metrics, "per_question": per_question, "seconds": round(time.monotonic() - started, 1)}
 
 

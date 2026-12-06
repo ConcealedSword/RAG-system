@@ -38,14 +38,17 @@ services:
       - AI_PROVIDER=${AI_PROVIDER:-}
       - OLLAMA_URL=${OLLAMA_URL:-}
       - PORTABLE_OLLAMA_URL=${PORTABLE_OLLAMA_URL:-}
+      - RAGAS_OLLAMA_URL=${PORTABLE_OLLAMA_URL:-http://host.docker.internal:11500}
       - EMBEDDING_MODEL=${EMBEDDING_MODEL:-}
       - EMBEDDING_DIMENSIONS=${EMBEDDING_DIMENSIONS:-1024}
       - DRIVE_MOUNT_TARGET=${DRIVE_MOUNT_TARGET}
       - DRIVE_MOUNT_SOURCE=${DRIVE_MOUNT_SOURCE}
       - INGESTION_WORKER_URL=http://ingestion-worker:8000
       - CONTROLLER_URL=http://controller:8000
+      - VIDEO_JOB_ROOT=/video-jobs
     volumes:
       - ./backend/api:/app
+      - ./video-jobs:/video-jobs
       - "${DRIVE_MOUNT_SOURCE}:${DRIVE_MOUNT_TARGET}:ro"
     extra_hosts:
       - "host.docker.internal:host-gateway"
@@ -157,10 +160,12 @@ services:
       - QDRANT_PORT=6333
       - BACKUP_ROOT=/backup
       - MINIO_DATA_DIR=/minio-data
-      - BACKUP_RETENTION=${BACKUP_RETENTION:-20}
+      - BACKUP_RETENTION=${BACKUP_RETENTION:-10}
+      - RAG_HOST_ID=${RAG_HOST_ID:-}
     volumes:
       - ./backend/backup-service/backup_scripts:/scripts:ro
       - ./backup:/backup
+      - ./:/handoff:ro
       - blob-data:/minio-data
     command: ["bash", "-c", "while true; do /scripts/backup.sh; sleep ${BACKUP_INTERVAL_SECONDS:-7200}; done"]
     depends_on:
@@ -170,5 +175,8 @@ services:
 
 volumes:
   qdrant-data:
+    name: ${COMPOSE_PROJECT_NAME}_qdrant-data${RAG_VOLUME_SUFFIX:-}
   postgres-data:
+    name: ${COMPOSE_PROJECT_NAME}_postgres-data${RAG_VOLUME_SUFFIX:-}
   blob-data:
+    name: ${COMPOSE_PROJECT_NAME}_blob-data${RAG_VOLUME_SUFFIX:-}

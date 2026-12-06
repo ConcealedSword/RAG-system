@@ -5,12 +5,13 @@ import HealthPage from "./pages/HealthPage";
 import IngestionPage from "./pages/IngestionPage";
 import LogsPage from "./pages/LogsPage";
 import QualityPage from "./pages/QualityPage";
+import UpdatesPage, { APP_VERSION } from "./pages/UpdatesPage";
 import AiProviderBanner, { AiBadge } from "./components/AiProviderBanner";
 import Icon from "./components/Icon";
 import { useModel } from "./lib/model";
 import { useTheme } from "./theme";
 
-type Tab = "chat" | "ingestion" | "quality" | "logs" | "health" | "concepts";
+type Tab = "chat" | "ingestion" | "quality" | "logs" | "health" | "concepts" | "updates";
 
 const NAV: { id: Tab; label: string; icon: string }[] = [
   { id: "chat", label: "Ask", icon: "chat" },
@@ -19,6 +20,7 @@ const NAV: { id: Tab; label: string; icon: string }[] = [
   { id: "logs", label: "Logs", icon: "list" },
   { id: "health", label: "Health", icon: "pulse" },
   { id: "concepts", label: "Concepts", icon: "book" },
+  { id: "updates", label: "Updates", icon: "layers" },
 ];
 
 const fromHash = (): Tab => {
@@ -90,8 +92,12 @@ export default function App() {
           {tab === "logs" && <LogsPage />}
           {tab === "health" && <HealthPage />}
           {tab === "concepts" && <ConceptsPage />}
+          {tab === "updates" && <UpdatesPage />}
         </main>
       )}
+      <footer className="border-t border-line px-7 py-4 text-center text-xs text-soft">
+        RAG System · <button className="underline hover:text-ink" onClick={() => go("updates")}>v{APP_VERSION} · Version updates</button>
+      </footer>
     </div>
   );
 }

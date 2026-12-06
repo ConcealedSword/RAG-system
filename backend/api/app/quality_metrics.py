@@ -20,7 +20,7 @@ def rank_items(retrieved: list[dict], level: str) -> list[str]:
     return out
 
 
-def score_question(ranked: list[str], expected: set[str], k: int) -> dict:
+def score_question(ranked: list[str], expected: set[str], k: int, any_expected: bool = False) -> dict:
     """Recall@k, Precision@k, MRR, nDCG@k and hit for one question (binary relevance)."""
     top = ranked[:k]
     rel = [1 if item in expected else 0 for item in top]
@@ -28,10 +28,14 @@ def score_question(ranked: list[str], expected: set[str], k: int) -> dict:
     first = next((i + 1 for i, r in enumerate(rel) if r), None)
     dcg = sum(r / math.log2(i + 2) for i, r in enumerate(rel))
     ideal = sum(1 / math.log2(i + 2) for i in range(min(len(expected), k)))
+    if any_expected:
+        # Equivalent sources are alternatives: finding any one is enough.
+        dcg = 1 / math.log2(first + 1) if first else 0.0
+        ideal = 1.0 if expected and k else 0.0
     return {
         "first_relevant_rank": first,
         "hit": 1.0 if found else 0.0,
-        "recall": found / len(expected) if expected else 0.0,
+        "recall": (1.0 if found else 0.0) if any_expected else (found / len(expected) if expected else 0.0),
         "precision": found / len(top) if top else 0.0,
         "mrr": 1.0 / first if first else 0.0,
         "ndcg": dcg / ideal if ideal else 0.0,

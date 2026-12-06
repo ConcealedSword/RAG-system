@@ -2,6 +2,9 @@ from ..db import get_connection
 from .bm25 import bm25_search
 from .rrf_fusion import rrf_fusion
 from .vector_search import vector_search
+from .mmr import select_mmr
+from ..ai_provider import chunks_collection
+from ..qdrant_store import get_client
 
 DEFAULT_TOP_K = 10
 CANDIDATE_K = 30
@@ -48,7 +51,7 @@ def _hydrate_chunks(fused: list[dict]) -> list[dict]:
     return hydrated
 
 
-def retrieve(query: str, project_scope: str | None = None, top_k: int = DEFAULT_TOP_K) -> list[dict]:
+def retrieve(query: str, project_scope: str | None = None, top_k: int = DEFAULT_TOP_K, use_mmr: bool = False) -> list[dict]:
     """Callable retrieval step: query in, ranked+fused chunks out.
 
     Runs BM25 and Qdrant vector search (each scoped to `active` documents,
@@ -58,5 +61,12 @@ def retrieve(query: str, project_scope: str | None = None, top_k: int = DEFAULT_
     """
     bm25_results = bm25_search(query, project_scope, CANDIDATE_K)
     vector_results = vector_search(query, project_scope, CANDIDATE_K)
-    fused = rrf_fusion(bm25_results, vector_results, top_k)
-    return _hydrate_chunks(fused)
+    fused = rrf_fusion(bm25_results, vector_results, max(top_k, CANDIDATE_K) if use_mmr else top_k)
+    chunks = _hydrate_chunks(fused)
+    if use_mmr and chunks:
+        points = get_client().retrieve(collection_name=chunks_collection(), ids=[c["chunk_id"] for c in chunks], with_vectors=True, with_payload=False)
+        vectors = {str(point.id): point.vector for point in points}
+        if any(not isinstance(vectors.get(c["chunk_id"]), list) for c in chunks):
+            raise RuntimeError("MMR requires an indexed embedding for every candidate.")
+        return select_mmr(chunks, [vectors[c["chunk_id"]] for c in chunks], top_k)
+    return chunks

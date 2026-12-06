@@ -217,7 +217,7 @@ def _is_reasoning_openai(model: str) -> bool:
     return bool(re.match(r"^(o\d|gpt-5)", model))
 
 
-def chat(model: str, messages: list[dict], think: bool = True, max_tokens: int | None = None, json_mode: bool = False) -> dict:
+def chat(model: str, messages: list[dict], think: bool = True, max_tokens: int | None = None, json_mode: bool = False, json_schema: dict | None = None) -> dict:
     """Returns {"content": str, "thinking": str | None}."""
     if is_openai():
         body: dict = {"model": model, "messages": messages}
@@ -236,6 +236,7 @@ def chat(model: str, messages: list[dict], think: bool = True, max_tokens: int |
             "messages": messages,
             "stream": False,
             "think": think,
+            **({"format": json_schema} if json_schema else {}),
             **({"options": {"num_predict": max_tokens}} if max_tokens else {}),
         },
         timeout=CHAT_TIMEOUT,

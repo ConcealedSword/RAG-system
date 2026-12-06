@@ -53,6 +53,14 @@ docker compose up --build
 
 ## Choose your AI provider
 
+The optional RAGAS answer-quality test uses the **portable Ollama** service
+at port 11500 for its `gpt-oss:20b` judge and `nomic-embed-text:v1.5`
+embeddings, independently of the app's answer provider. These models must be
+available in portable Ollama on every PC. Large evaluation runs can take a
+long time; completed questions are checkpointed in Quality. A stopped run
+does not automatically resume. MMR is opt-in for Quality comparisons and
+does not change normal chat retrieval.
+
 You choose where the AI runs, in the app: click the provider badge in the top bar and pick your own Ollama, portable Ollama or OpenAI. The app checks which ones are available and lists the models each one has installed. `AI_PROVIDER` in `.env` is only the starting choice. No portable Ollama is required.
 
 | `AI_PROVIDER` | What it uses | Needs |
@@ -97,7 +105,36 @@ calling `docker compose down` directly**; use `stop.bat` or
 `backend/backup-service/backup_scripts/compose-down.sh` so a backup
 always exists before shutdown.
 
+## Explainroo videos
+
+Click **Generate video** under an answer with retrieved sources. A storyboard is written
+from the question and passages, and a local Windows worker creates a narrated instructional
+video. The finished answer includes an inline player, optional English captions, and MP4 download.
+
+`launch.bat` starts the worker with the stack. It expects Node and FFmpeg on PATH,
+Chrome, and the sibling `../Insta Github Interesting Projects/Explainroo` checkout
+with local npm dependencies installed. The worker keeps models and caches under that
+checkout's `.cache/` folder and generated files under this project's `video-jobs/` on M:.
+If a render fails, its `render.log` is in that answer's job folder.
+
 ## Backups
+
+### Moving the drive between PCs
+
+Use the launcher menu's **Stop** option (or `stop.bat`) before disconnecting
+the drive. It stops application writers, creates and checks a fresh backup,
+and writes a handoff marker on M:. Move the drive only after it says
+**Safe handoff complete**. On the next PC, unlock the drive before starting
+Docker and use `launch.bat`; the launcher verifies the backup and restores it
+before starting the app. Docker Desktop and its prerequisites are still
+needed on each PC.
+
+When starting from a stopped stack, the launcher restores the newest complete
+backup in `backup/` on M:, even after an unfinished handoff. It checks the
+archives before replacing local application data. Changes made after the
+selected backup are lost from the restored stack. Use `stop.bat` before
+moving the drive so the newest backup includes your latest changes. Keep the
+drive connected while the stack is running.
 
 All service data (Postgres, Qdrant, MinIO) lives in named Docker volumes,
 so it survives a normal `docker compose down`/`up` cycle, a container
@@ -120,7 +157,7 @@ new machine:
 Backups land in `backup/<UTC timestamp>/` at the project root, each
 containing `postgres.dump` (pg_dump custom format), one `.snapshot` file
 per Qdrant collection under `qdrant/`, and `minio.tar.gz`. Runs beyond
-`BACKUP_RETENTION` (default 20, in `.env`) are pruned automatically.
+`BACKUP_RETENTION` (default 10, in `.env`) are pruned automatically.
 
 **To restore** a backup (stack's `postgres`/`qdrant`/`blob-store`
 containers must already be up):

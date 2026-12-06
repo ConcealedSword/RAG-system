@@ -23,7 +23,7 @@ def _parse_sufficiency_json(raw: str) -> dict:
     return parsed
 
 
-def run_react_retrieval(query: str, model: str, project_scope: str | None = None, top_k: int = 10) -> dict:
+def run_react_retrieval(query: str, model: str, project_scope: str | None = None, top_k: int = 10, use_mmr: bool = False) -> dict:
     """Reason -> Act -> Observe loop, scoped to a single tool: retrieval.
 
     Repeatedly calls the Milestone 4 retrieve() step, having the LLM judge
@@ -52,7 +52,7 @@ def run_react_retrieval(query: str, model: str, project_scope: str | None = None
     possibly_incomplete = False
 
     for i in range(1, MAX_ITERATIONS + 1):
-        chunks = retrieve(current_query, project_scope=project_scope, top_k=top_k)
+        chunks = retrieve(current_query, project_scope=project_scope, top_k=top_k, use_mmr=use_mmr)
         final_chunks = chunks
 
         is_last_allowed_iteration = i == MAX_ITERATIONS

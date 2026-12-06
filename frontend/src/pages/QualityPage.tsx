@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   DocHit, FileRef, Metrics, RunDetail, addQuestion, deleteQuestion, getRun, listQuestions, listRuns,
@@ -6,6 +6,7 @@ import {
 } from "../api/quality";
 import { useAiProvider } from "../components/AiProviderBanner";
 import DocumentPreviewModal from "../components/DocumentPreviewModal";
+import { useModel } from "../lib/model";
 
 const pct = (x: number) => `${Math.round(x * 100)}%`;
 const card = "bg-paper border border-line rounded-2xl shadow-card p-5 mb-5";
@@ -13,7 +14,7 @@ const btn = "h-9 px-4 rounded-[10px] text-[13px] font-semibold";
 const btnPrimary = `${btn} bg-acc text-white disabled:opacity-50`;
 const btnGhost = `${btn} border border-line2 text-ink hover:bg-wash disabled:opacity-50`;
 
-const METRICS: { key: keyof Metrics; label: string; help: string }[] = [
+const METRICS: { key: "hit" | "recall" | "precision" | "mrr" | "ndcg"; label: string; help: string }[] = [
   { key: "hit", label: "Hit rate", help: "Questions where at least one right file was in the top results." },
   { key: "recall", label: "Recall@k", help: "Of the right files, how many were found in the top k." },
   { key: "precision", label: "Precision@k", help: "Of the top k results, how many were right." },
@@ -59,8 +60,11 @@ function RunResult({ run }: { run: RunDetail }) {
   return (
     <div>
       <MetricTiles m={run.metrics} />
+      <p className="text-sm text-soft mt-3">Retrieval: {run.metrics.use_mmr ? "MMR" : "standard"}{run.metrics.judge_model ? ` · Judge: ${run.metrics.judge_model} · Answer model: ${run.metrics.answer_model}` : ""}</p>
+      {run.metrics.judge_model && <p className="text-sm">Faithfulness: {run.metrics.faithfulness == null ? "unscored" : run.metrics.faithfulness.toFixed(2)} ({run.metrics.faithfulness_count} scored) · Answer relevancy: {run.metrics.answer_relevancy == null ? "unscored" : run.metrics.answer_relevancy.toFixed(2)} ({run.metrics.answer_relevancy_count} scored)</p>}
+      {run.per_question.some((r) => r.answer_quality) && <div className="mt-4 space-y-2">{run.per_question.map((r) => <details key={r.question_id} className="border border-line rounded p-3 text-sm"><summary>{r.question}</summary><p className="whitespace-pre-wrap">{r.answer || "No answer generated."}</p><p>Faithfulness: {r.answer_quality?.faithfulness ?? "unscored"} · Relevancy: {r.answer_quality?.answer_relevancy ?? "unscored"}</p>{(r.answer_quality?.error || r.answer_quality?.faithfulness_error || r.answer_quality?.answer_relevancy_error) && <p className="text-red-700">{[r.answer_quality?.error, r.answer_quality?.faithfulness_error, r.answer_quality?.answer_relevancy_error].filter(Boolean).join(" · ")}</p>}{r.contexts && <details><summary>Passages supplied to the answer model</summary>{r.contexts.map((c) => <p key={c.chunk_id} className="whitespace-pre-wrap border-t border-line py-2">{c.text}</p>)}</details>}</details>)}</div>}
       <div className="flex items-center gap-3 mt-4 text-sm">
-        <span className="text-soft">{run.question_count - misses} of {run.question_count} questions found their file in the top {run.k}.</span>
+        <span className="text-soft">{run.per_question.length - misses} of {run.per_question.length} processed questions found their file in the top {run.k}. {run.metrics.status === "running" ? `Run in progress: ${run.per_question.length}/${run.question_count}.` : ""}</span>
         <label className="flex items-center gap-1.5 ml-auto cursor-pointer">
           <input type="checkbox" checked={onlyMisses} onChange={(e) => setOnlyMisses(e.target.checked)} /> Misses only
         </label>
@@ -77,7 +81,7 @@ function RunResult({ run }: { run: RunDetail }) {
           <tbody>
             {rows.map((r) => (
               <tr key={r.question_id} className="border-b border-line align-top">
-                <td className="py-2 pr-3 min-w-[240px]">{r.question}</td>
+                <td className="py-2 pr-3 min-w-[240px]">{r.question}{r.retrieval_error && <span className="block text-xs text-red-700">Retrieval failed: {r.retrieval_error}</span>}</td>
                 <td className="pr-3 py-2">
                   {r.expected_files?.length ? r.expected_files.map((f) => <FileLink key={f.document_id} f={f} onOpen={setPreview} />)
                     : <span className="text-soft">{r.expected.join(", ")}</span>}
@@ -154,10 +158,17 @@ export default function QualityPage() {
   const ready = status.data?.tables_ready === true;
   const questions = useQuery({ queryKey: ["quality-questions"], queryFn: listQuestions, enabled: ready });
   const suggestions = useQuery({ queryKey: ["quality-suggestions"], queryFn: listSuggestions, enabled: ready });
-  const runs = useQuery({ queryKey: ["quality-runs"], queryFn: listRuns, enabled: ready });
+  const runs = useQuery({ queryKey: ["quality-runs"], queryFn: listRuns, enabled: ready, refetchInterval: 10000 });
   const ai = useAiProvider().data;
+  const { model } = useModel();
   const [k, setK] = useState(10);
+  const [useMmr, setUseMmr] = useState(false);
+  const [answerQuality, setAnswerQuality] = useState(false);
+  const [limit, setLimit] = useState(3);
   const [latest, setLatest] = useState<RunDetail | null>(null);
+  const [detail, setDetail] = useState<RunDetail | null>(null);
+  const detailRef = useRef<HTMLElement | null>(null);
+  useEffect(() => { if (detail) detailRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }); }, [detail?.id]);
   const [runErr, setRunErr] = useState("");
 
   const refresh = () => {
@@ -171,14 +182,14 @@ export default function QualityPage() {
     onSuccess: refresh,
   });
   const run = useMutation({
-    mutationFn: () => runTestSet(k),
+    mutationFn: () => runTestSet(k, useMmr, answerQuality, model, answerQuality ? limit : undefined),
     onSuccess: (r) => { setLatest(r); setRunErr(""); qc.invalidateQueries({ queryKey: ["quality-runs"] }); },
     onError: (e) => setRunErr(e instanceof Error ? e.message : "The run failed."),
   });
-  const open = useMutation({ mutationFn: getRun, onSuccess: (r) => setLatest(r) });
+  const open = useMutation({ mutationFn: getRun, onSuccess: (r) => setDetail(r) });
 
   const start = () => {
-    if (ai?.cloud && !window.confirm(`${ai.label} is a cloud service: the test questions are sent to it to be searched. Run anyway?`)) return;
+    if (ai?.cloud && !window.confirm(`${ai.label} is a cloud service: test questions${answerQuality ? " and retrieved passages will be sent to it to generate answers" : " are sent to it to be searched"}. Run anyway?`)) return;
     run.mutate();
   };
 
@@ -186,7 +197,7 @@ export default function QualityPage() {
     <div>
       <h1 className="font-serif text-3xl font-semibold m-0 mb-1">Quality</h1>
       <p className="text-soft mt-0 mb-5 max-w-3xl">
-        Does the search find the right files? You give the app questions and the file each answer lives in. It runs the search for every question and scores how well the right file ranked.
+        Give the app questions and the files each answer lives in. Test retrieval, or optionally generate and evaluate answers.
         Run it again after changing the AI provider or embedding model to see whether things got better or worse.
       </p>
 
@@ -205,7 +216,7 @@ export default function QualityPage() {
                 <li key={x.id} className="flex items-start gap-3 py-2 border-b border-line">
                   <div className="flex-1 min-w-0">
                     <div className="text-sm">{x.question}</div>
-                    <div className="text-xs text-soft">Right answer in: {x.expected.map((e) => e.name).join(", ")}</div>
+                    <div className="text-xs text-soft">Right answer in{x.note === "expected:any" ? " any of" : ""}: {x.expected.map((e) => e.name).join(", ")}</div>
                   </div>
                   <button className="text-xs text-soft hover:text-red-700" onClick={() => window.confirm("Remove this question from the test set?") && del.mutate(x.id)}>Remove</button>
                 </li>
@@ -235,9 +246,12 @@ export default function QualityPage() {
           <section className={card}>
             <h2 className="text-lg font-semibold m-0 mb-1">Run the test</h2>
             <p className="text-sm text-soft mt-0 mb-3">
-              Searches only, no answers are written, so it is quick. Currently using <b>{ai?.label ?? "…"}</b>{ai ? ` (${ai.embedding_model})` : ""}.
+              {answerQuality ? "Generates answers and evaluates them with the local judge; this can take several minutes." : "Searches only, no answers are written."} Currently using <b>{ai?.label ?? "…"}</b>{ai ? ` (${ai.embedding_model})` : ""}.
             </p>
             <div className="flex items-center gap-3 mb-4">
+              <label className="text-sm text-soft"><input type="checkbox" checked={answerQuality} onChange={(e) => setAnswerQuality(e.target.checked)} /> RAGAS answer quality</label>
+              {answerQuality && <label className="text-sm text-soft">Questions <input type="number" min={1} max={50} value={limit} onChange={(e) => setLimit(Number(e.target.value))} className="w-16 border border-line rounded px-2" /></label>}
+              <label className="text-sm text-soft"><input type="checkbox" checked={useMmr} onChange={(e) => setUseMmr(e.target.checked)} /> Compare with MMR</label>
               <label className="text-sm text-soft">Look at the top
                 <select value={k} onChange={(e) => setK(Number(e.target.value))} className="mx-2 h-9 rounded-[10px] border border-line2 bg-paper px-2 text-ink">
                   <option value={5}>5</option><option value={10}>10</option>
@@ -260,16 +274,18 @@ export default function QualityPage() {
                 <thead>
                   <tr className="text-left text-xs text-soft border-b border-line">
                     <th className="py-2 pr-3">When</th><th className="pr-3">AI</th><th className="pr-3">Qs</th><th className="pr-3">k</th>
-                    {METRICS.map((m) => <th key={m.key} className="pr-3" title={m.help}>{m.label}</th>)}<th />
+                    {METRICS.map((m) => <th key={m.key} className="pr-3" title={m.help}>{m.label}</th>)}<th className="pr-3" title="RAGAS: share of the answer's claims that the retrieved passages support">Faithfulness</th><th className="pr-3" title="RAGAS: how well the answer addresses the question">Answer relevancy</th><th />
                   </tr>
                 </thead>
                 <tbody>
                   {runs.data?.map((r) => (
                     <tr key={r.id} className="border-b border-line">
-                      <td className="py-2 pr-3 whitespace-nowrap">{new Date(r.started_at).toLocaleString()}</td>
-                      <td className="pr-3">{r.provider} · {r.embedding_model}</td>
+                      <td className="py-2 pr-3 whitespace-nowrap">{new Date(r.started_at).toLocaleString()}{r.metrics.status === "running" && <span className="block text-xs text-soft">In progress: {r.metrics.completed ?? 0}/{r.question_count}</span>}</td>
+                      <td className="pr-3">{r.provider} · {r.embedding_model}{r.metrics.use_mmr ? " · MMR" : " · standard"}{r.metrics.judge_model && <span className="ml-2 rounded-full bg-green-100 text-green-800 px-2 py-0.5 text-xs font-semibold" title={`Judge: ${r.metrics.judge_model} · Answers: ${r.metrics.answer_model ?? "?"}`}>RAGAS</span>}</td>
                       <td className="pr-3">{r.question_count}</td><td className="pr-3">{r.k}</td>
                       {METRICS.map((m) => <td key={m.key} className="pr-3 tabular-nums">{m.key === "mrr" || m.key === "ndcg" ? r.metrics[m.key].toFixed(2) : pct(r.metrics[m.key])}</td>)}
+                      <td className="pr-3 tabular-nums">{r.metrics.judge_model ? (r.metrics.faithfulness == null ? <span className="text-dim">unscored</span> : r.metrics.faithfulness.toFixed(2)) : <span className="text-dim">–</span>}</td>
+                      <td className="pr-3 tabular-nums">{r.metrics.judge_model ? (r.metrics.answer_relevancy == null ? <span className="text-dim">unscored</span> : r.metrics.answer_relevancy.toFixed(2)) : <span className="text-dim">–</span>}</td>
                       <td><button className="text-xs text-acc font-semibold" onClick={() => open.mutate(r.id)}>Details</button></td>
                     </tr>
                   ))}
@@ -277,6 +293,16 @@ export default function QualityPage() {
               </table>
             </div>
           </section>
+
+          {detail && (
+            <section className={card} ref={detailRef}>
+              <div className="flex items-center justify-between mb-3">
+                <h2 className="text-lg font-semibold m-0">Run details <span className="text-sm font-normal text-soft">· {new Date(detail.started_at).toLocaleString()}</span></h2>
+                <button className="text-xs text-soft hover:text-ink font-semibold" onClick={() => setDetail(null)}>Close ✕</button>
+              </div>
+              <RunResult run={detail} />
+            </section>
+          )}
         </>
       )}
 
@@ -284,11 +310,11 @@ export default function QualityPage() {
         <h2 className="text-lg font-semibold m-0 mb-2">How to read this</h2>
         <ul className="text-sm text-soft m-0 pl-5 space-y-1.5">
           <li><b className="text-ink">Hit rate</b>: for what share of questions did a right file show up at all? Below 100% means some questions are simply not being found.</li>
-          <li><b className="text-ink">Recall@k</b>: if a question has two right files, finding both scores 100% and one scores 50%.</li>
+          <li><b className="text-ink">Recall@k</b>: finding all expected files scores 100%. For equivalent alternatives marked “any of”, finding one is enough.</li>
           <li><b className="text-ink">Precision@k</b>: how much of the top k is useful. It is naturally low when only one file is right, so compare runs with each other rather than against 100%.</li>
           <li><b className="text-ink">MRR</b> and <b className="text-ink">nDCG@k</b>: how close to the top the right files sit. The AI reads the top results first, so rank matters.</li>
           <li>The scores compare <i>runs of the same test set</i>. A change is only real if the same questions score better.</li>
-          <li>This measures the search, not the written answer. Checking that answers match their sources is a separate, later feature.</li>
+          <li>RAGAS scores are optional estimates from a local judge. Check individual answers and sources; an unscored result is not a zero.</li>
         </ul>
       </section>
     </div>

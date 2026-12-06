@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AnswerPayload, askQuestion, deleteConversation, getConversation, listConversations } from "../api/chat";
 import { getMap } from "../api/map";
 import AnswerMessage, { baseName } from "../components/chat/AnswerMessage";
+import AnswerVideo from "../components/chat/AnswerVideo";
 import ChatSidebar from "../components/chat/ChatSidebar";
 import FolderFilterButton from "../components/FolderFilterButton";
 import { useFolderFilter } from "../lib/folderFilter";
@@ -243,6 +244,7 @@ export default function ChatPage() {
                     <AnswerMessage turn={t} current={t.query_id === curId} isLast={t === lastTurn}
                       onShowMap={() => { setCurId(t.query_id); if (mapHidden) setMapHidden(false); }}
                       onOpenDoc={(d, c, i) => openDoc(t, d, c, i)} onHover={(d) => hover(t.query_id, d)} onRetry={() => send(t.query_text)} />
+                    {t.sources.length > 0 && <AnswerVideo queryId={t.query_id} />}
                   </Fragment>
                 ))}
                 {pending && (

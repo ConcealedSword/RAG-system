@@ -21,7 +21,17 @@ backup/*
 # Disposable test fixtures — regenerated as needed, not tracked
 test-fixtures/*
 !test-fixtures/.gitkeep
+!test-fixtures/test-portable-state.ps1
+
+# Per-drive handoff metadata is machine-specific.
+portable-handoff.json
+portable-handoff.json.tmp
+portable-handoff-action.txt
+portable-handoff-action.txt.tmp
 
 # OS/editor cruft
 .DS_Store
 Thumbs.db
+
+/video-jobs/
+/backup-keep/
