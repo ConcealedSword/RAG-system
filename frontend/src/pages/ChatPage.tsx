@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AnswerPayload, askQuestion, deleteConversation, getConversation, listConversations } from "../api/chat";
 import { getMap } from "../api/map";
 import AnswerMessage, { baseName } from "../components/chat/AnswerMessage";
-import AnswerVideo from "../components/chat/AnswerVideo";
+import AnswerVideo, { requestVideo, videoKey, type VideoJob } from "../components/chat/AnswerVideo";
 import ChatSidebar from "../components/chat/ChatSidebar";
 import FolderFilterButton from "../components/FolderFilterButton";
 import { useFolderFilter } from "../lib/folderFilter";
@@ -12,6 +12,10 @@ import Icon from "../components/Icon";
 import StarMap, { StarMapHandle } from "../components/StarMap";
 import { citedDocOrder, mapStateOf } from "../lib/answerText";
 import { useModel } from "../lib/model";
+
+// Standalone commands only. Questions about video generation still go to RAG.
+const videoCommand = /^(?:(?:can|could|would|will) you )?(?:please )?(?:re[- ]?(?:generate|render)|generate|make|create|render) (?:me )?(?:(?:a|the|this|that|another|new) )?video(?: (?:again|please))*[.!?]*$/i;
+const repeatVideo = /\bagain\b|\bre[- ]?(?:generate|render)\b|\banother\b/i;
 
 const newId = () => crypto.randomUUID();
 const timeOf = (iso?: string) => (iso ? new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "Just now");
@@ -91,11 +95,39 @@ export default function ChatPage() {
     onError: (err: Error, text) => { setError(err.message); setInput((cur) => cur || text); },
     onSettled: () => setPending(null),
   });
+  const videoRequest = useMutation({
+    mutationFn: ({ id, regenerate }: { id: string; regenerate: boolean }) => requestVideo(id, regenerate),
+    onSuccess: async (result, { id }) => {
+      await qc.cancelQueries({ queryKey: videoKey(id) });
+      qc.setQueryData(videoKey(id), result);
+    },
+  });
+  const startVideo = (id: string, regenerate: boolean) => {
+    if (videoRequest.isPending) return;
+    setCurId(id);
+    videoRequest.mutate({ id, regenerate });
+    requestAnimationFrame(() => document.getElementById(`answer-video-${id}`)?.scrollIntoView({ block: "nearest" }));
+  };
   const send = (text: string) => {
     const t = text.trim();
     if (!t || ask.isPending) return;
     setInput("");
     setError(null);
+    if (videoCommand.test(t.replace(/\s+/g, " "))) {
+      const candidates = turns.filter((turn) => turn.sources.length > 0);
+      const repeat = repeatVideo.test(t);
+      const previous = repeat ? [...candidates].reverse().find((turn) => {
+        const state = qc.getQueryData<VideoJob>(videoKey(turn.query_id));
+        return state && state.status !== "idle";
+      }) : undefined;
+      const target = previous ?? candidates[candidates.length - 1];
+      if (!target) {
+        setError("Ask a question with sources before generating a video.");
+      } else {
+        startVideo(target.query_id, repeat);
+      }
+      return;
+    }
     setPending({ text: t, since: Date.now() });
     ask.mutate(t);
   };
@@ -244,7 +276,12 @@ export default function ChatPage() {
                     <AnswerMessage turn={t} current={t.query_id === curId} isLast={t === lastTurn}
                       onShowMap={() => { setCurId(t.query_id); if (mapHidden) setMapHidden(false); }}
                       onOpenDoc={(d, c, i) => openDoc(t, d, c, i)} onHover={(d) => hover(t.query_id, d)} onRetry={() => send(t.query_text)} />
-                    {t.sources.length > 0 && <AnswerVideo queryId={t.query_id} />}
+                    {t.sources.length > 0 && (
+                      <AnswerVideo queryId={t.query_id}
+                        onGenerate={(regenerate) => startVideo(t.query_id, regenerate)}
+                        requestedAt={videoRequest.isPending && videoRequest.variables.id === t.query_id ? videoRequest.submittedAt : undefined}
+                        error={videoRequest.variables?.id === t.query_id ? videoRequest.error?.message : undefined} />
+                    )}
                   </Fragment>
                 ))}
                 {pending && (
@@ -253,9 +290,9 @@ export default function ChatPage() {
                     <Thinking since={pending.since} />
                   </>
                 )}
-                {error && <div className="mb-5 rounded-xl bg-red-50 border border-red-200 text-red-700 text-sm px-4 py-3">{error}</div>}
               </>
             )}
+            {error && <div role="alert" className="mb-5 rounded-xl bg-red-50 border border-red-200 px-4 py-3 text-sm text-red-700">{error}</div>}
           </div>
         </div>
 

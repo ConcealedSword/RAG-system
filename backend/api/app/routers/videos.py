@@ -6,7 +6,7 @@ import tempfile
 from pathlib import Path
 from time import time
 from typing import Annotated, Literal
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from fastapi import APIRouter, BackgroundTasks, HTTPException, Request, Response
 from fastapi.responses import FileResponse, StreamingResponse
@@ -70,11 +70,12 @@ def _status(folder: Path) -> dict:
     except FileNotFoundError:
         return {"status": "idle"}
     if state["status"] in {"planning", "queued", "rendering"} and time() - state["updated_at"] > 1800:
-        return {"status": "failed", "message": "The video job stopped responding. Try again."}
+        return {**state, "status": "failed", "message": "The video job stopped responding. Try again."}
     return state
 
 
-def _plan(folder: Path, answer: dict, started_at: float) -> None:
+def _plan(folder: Path, answer: dict, started_at: float, render: dict | None = None) -> None:
+    render = render or {}
     sources = [source for source in answer["sources"] if source["cited"]] or answer["sources"]
     evidence = [{"passage": source["text"][:750]} for source in sources[:4]]
     question = answer.get("standalone_query") or answer["query_text"]
@@ -119,11 +120,11 @@ def _plan(folder: Path, answer: dict, started_at: float) -> None:
                     raise
                 messages.append({"role": "user", "content": "Try again with the exact fields, scene count and length limits above."})
         _write(folder / "storyboard.json", storyboard.model_dump())
-        _write(folder / "status.json", {"status": "queued", "started_at": started_at, "updated_at": time()})
+        _write(folder / "status.json", {**render, "status": "queued", "started_at": started_at, "updated_at": time()})
     except Exception as error:
         logger.warning("Video planning failed: %s", type(error).__name__)
         _write(folder / "status.json", {
-            "status": "failed", "message": "The model could not write a valid storyboard. Try again.",
+            **render, "status": "failed", "message": "The model could not write a valid storyboard. Try again.",
             "updated_at": time(),
         })
 
@@ -134,7 +135,7 @@ def status(query_id: UUID):
 
 
 @router.post("/{query_id}", status_code=202)
-def create(query_id: UUID, tasks: BackgroundTasks):
+def create(query_id: UUID, tasks: BackgroundTasks, regenerate: bool = False):
     folder = ROOT / str(query_id)
     answer = build_query_payload(str(query_id))
     if answer is None:
@@ -149,13 +150,17 @@ def create(query_id: UUID, tasks: BackgroundTasks):
         return _status(folder)
     try:
         state = _status(folder)
-        if state["status"] not in {"idle", "failed"}:
+        if state["status"] not in {"idle", "failed"} and not (regenerate and state["status"] == "complete"):
             return state
+        previous = state.get("previous")
+        if state["status"] == "complete":
+            previous = {key: state.get(key) for key in ("title", "asset_run", "updated_at")}
+        render = {"run_id": uuid4().hex, "previous": previous}
         (folder / "storyboard.json").unlink(missing_ok=True)
         started_at = time()
-        state = {"status": "planning", "started_at": started_at, "updated_at": started_at}
+        state = {**render, "status": "planning", "started_at": started_at, "updated_at": started_at}
         _write(folder / "status.json", state)
-        tasks.add_task(_plan, folder, answer, started_at)
+        tasks.add_task(_plan, folder, answer, started_at, render)
         return state
     finally:
         (folder / "request.lock").unlink(missing_ok=True)
@@ -165,8 +170,17 @@ def create(query_id: UUID, tasks: BackgroundTasks):
 def download(query_id: UUID, asset: str, request: Request, attachment: bool = False) -> Response:
     formats = {"video.mp4": "video/mp4", "video.vtt": "text/vtt"}
     folder = ROOT / str(query_id)
+    state = _status(folder)
+    published = state if state["status"] == "complete" else state.get("previous")
+    if asset not in formats or not published:
+        raise HTTPException(404, "This video file is not available.")
+    run = published.get("asset_run")
+    if run:
+        if not re.fullmatch(r"[0-9a-f]{32}", run):
+            raise HTTPException(404, "This video file is not available.")
+        folder = folder / "renders" / run
     path = folder / "out" / asset
-    if asset not in formats or _status(folder)["status"] != "complete" or not path.is_file():
+    if not path.is_file():
         raise HTTPException(404, "This video file is not available.")
     headers = {"Accept-Ranges": "bytes"}
     range_value = request.headers.get("range")

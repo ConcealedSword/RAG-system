@@ -2,6 +2,11 @@
 
 App release numbers are separate from the specification revision numbers in `notes-rag-version-history.md`. The version displayed in the app is defined in `frontend/src/pages/UpdatesPage.tsx`. Update this log and the in-app version and release notes whenever an approved change is made. Record planned work separately and do not describe it as completed.
 
+## 1.2.7 — 2026-12-06
+
+- Route standalone video commands to the renderer. Keep the last successful MP4 when a new render fails.
+- Credit Explainroo and the reference reel in the README.
+
 ## 1.2.6 — 2026-12-05
 
 - Add narrated mechanism scenes with timed process diagrams, worked formulas, or charts.

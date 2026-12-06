@@ -114,21 +114,28 @@ async function command(args, onProgress) {
 
 async function render(folder, state) {
   const started_at = state.started_at ?? state.updated_at;
-  const progress = (extra) => status(folder, "rendering", { started_at, ...extra });
+  const run = state.run_id;
+  const location = run && /^[a-f0-9]{32}$/.test(run) ? path.join(folder, "renders", run) : folder;
+  const progress = (extra) => status(folder, "rendering", {
+    started_at, run_id: run, previous: state.previous, ...extra,
+  });
   try {
     await progress({ stage: "preparing" });
     const storyboard = await readJson(path.join(folder, "storyboard.json"));
-    await writeProject(folder, storyboard);
+    await mkdir(location, { recursive: true });
+    await writeProject(location, storyboard);
     await progress({ stage: "narration" });
-    const output = await command(["render", folder, "--quality", "fast"], progress);
+    const output = await command(["render", location, "--quality", "fast"], progress);
     await writeFile(path.join(folder, "render.log"), output);
-    if (!(await stat(path.join(folder, "out", "video.mp4"))).size) throw new Error("Empty video.");
-    if (!(await stat(path.join(folder, "out", "video.vtt"))).size) throw new Error("Missing captions.");
-    await status(folder, "complete", { title: storyboard.title });
+    if (!(await stat(path.join(location, "out", "video.mp4"))).size) throw new Error("Empty video.");
+    if (!(await stat(path.join(location, "out", "video.vtt"))).size) throw new Error("Missing captions.");
+    await status(folder, "complete", { title: storyboard.title, asset_run: location === folder ? undefined : run });
   } catch (error) {
     const message = error.message || String(error);
     await writeFile(path.join(folder, "render.log"), message);
-    await status(folder, "failed", { message: "Explainroo could not finish the video. Check the local render log or try again." });
+    await status(folder, "failed", {
+      previous: state.previous, message: "Explainroo could not finish the video. Check the local render log or try again.",
+    });
   }
 }
 

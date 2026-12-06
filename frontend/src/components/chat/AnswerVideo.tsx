@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { API_BASE_URL, apiFetch } from "../../api/client";
 
-type VideoJob = {
+export type VideoJob = {
   status: "idle" | "planning" | "queued" | "rendering" | "complete" | "failed";
   title?: string;
   message?: string;
@@ -10,6 +10,8 @@ type VideoJob = {
   updated_at?: number;
   stage?: "preparing" | "narration" | "frames" | "export";
   percent?: number;
+  asset_run?: string;
+  previous?: { title?: string; updated_at?: number; asset_run?: string };
 };
 
 const stageText = {
@@ -38,7 +40,7 @@ function VideoProgress({ job, requestedAt }: { job?: VideoJob; requestedAt: numb
     <div className="max-w-xl rounded-xl border border-line bg-paper px-4 py-3">
       <div className="flex items-center gap-2 text-soft">
         <span className="dots inline-flex shrink-0 gap-[5px] motion-reduce:hidden" aria-hidden="true"><i /><i /><i /></span>
-        <span role="status">{label}?</span>
+        <span role="status">{label}…</span>
         <span className="ml-auto whitespace-nowrap text-xs tabular-nums text-dim" aria-hidden="true">{elapsed} elapsed</span>
       </div>
       {percent !== undefined && (
@@ -51,47 +53,57 @@ function VideoProgress({ job, requestedAt }: { job?: VideoJob; requestedAt: numb
   );
 }
 
-function isActive(status?: VideoJob["status"]) {
+export function isVideoActive(status?: VideoJob["status"]) {
   return status === "planning" || status === "queued" || status === "rendering";
 }
 
-export default function AnswerVideo({ queryId }: { queryId: string }) {
-  const client = useQueryClient();
+export const videoKey = (id: string) => ["answer-video", id];
+
+export function requestVideo(id: string, regenerate: boolean) {
+  return apiFetch<VideoJob>(`/videos/${id}?regenerate=${regenerate}`, { method: "POST" });
+}
+
+type Props = {
+  queryId: string;
+  onGenerate: (regenerate: boolean) => void;
+  requestedAt?: number;
+  error?: string;
+};
+
+export default function AnswerVideo({ queryId, onGenerate, requestedAt, error }: Props) {
   const route = `/videos/${queryId}`;
-  const key = ["answer-video", queryId];
   const job = useQuery({
-    queryKey: key,
+    queryKey: videoKey(queryId),
     queryFn: () => apiFetch<VideoJob>(route),
-    refetchInterval: (query) => isActive(query.state.data?.status) ? 2500 : false,
+    refetchInterval: (query) => isVideoActive(query.state.data?.status) ? 2500 : false,
   });
-  const generate = useMutation({
-    mutationFn: () => apiFetch<VideoJob>(route, { method: "POST" }),
-    onSuccess: (result) => client.setQueryData(key, result),
-  });
-  const current = generate.isPending ? undefined : job.data;
-  const active = generate.isPending || isActive(current?.status);
-  const video = `${API_BASE_URL}${route}/video.mp4`;
+  const current = requestedAt ? undefined : job.data;
+  const active = Boolean(requestedAt) || isVideoActive(current?.status);
+  const published = current?.status === "complete" ? current : current?.previous;
+  const version = published?.asset_run ?? published?.updated_at ?? "original";
+  const asset = (name: string) => `${API_BASE_URL}${route}/${name}?v=${version}`;
+  const message = error ?? current?.message;
+  const buttonClass = "rounded-lg border border-line2 bg-paper px-3 py-1.5 font-semibold hover:border-acc";
 
   return (
-    <div className="mb-7 ml-[46px] text-sm">
-      {current?.status === "complete" ? (
-        <div className="max-w-xl space-y-2">
-          {current.title && <div className="font-semibold text-ink">{current.title}</div>}
-          <video className="max-h-[70vh] w-full rounded-xl bg-black object-contain" controls preload="metadata" crossOrigin="anonymous" src={video}>
-            <track label="English" kind="captions" srcLang="en" src={`${API_BASE_URL}${route}/video.vtt`} />
-          </video>
-          <a className="font-semibold text-acc hover:underline" href={`${video}?attachment=true`}>Download MP4</a>
-        </div>
-      ) : active ? (
-        <VideoProgress job={current} requestedAt={generate.submittedAt || Date.now()} />
+    <div id={`answer-video-${queryId}`} className="mb-7 ml-[46px] text-sm">
+      {active ? (
+        <VideoProgress job={current} requestedAt={requestedAt ?? Date.now()} />
       ) : (
         <>
-          <button type="button" onClick={() => generate.mutate()}
-            className="rounded-lg border border-line2 bg-paper px-3 py-1.5 font-semibold hover:border-acc">
-            {current?.status === "failed" ? "Retry video" : "Generate video"}
+          {published && (
+            <div className="mb-2 max-w-xl space-y-2">
+              {published.title && <div className="font-semibold text-ink">{published.title}</div>}
+              <video key={version} className="max-h-[70vh] w-full rounded-xl bg-black object-contain" controls preload="metadata" crossOrigin="anonymous" src={asset("video.mp4")}>
+                <track label="English" kind="captions" srcLang="en" src={asset("video.vtt")} />
+              </video>
+              <a className="font-semibold text-acc hover:underline" href={`${asset("video.mp4")}&attachment=true`}>Download MP4</a>
+            </div>
+          )}
+          <button type="button" onClick={() => onGenerate(Boolean(published))} className={buttonClass}>
+            {current?.status === "failed" ? "Retry video" : published ? "Generate video again" : "Generate video"}
           </button>
-          {(generate.error || current?.message) &&
-            <p role="status" className="mt-1.5 text-red-700">{generate.error?.message ?? current?.message}</p>}
+          {message && <p role="status" className="mt-1.5 text-red-700">{message}</p>}
         </>
       )}
     </div>

@@ -107,8 +107,8 @@ always exists before shutdown.
 
 ## Explainroo videos
 
-Click **Generate video** under an answer with retrieved sources. A storyboard is written
-from the question and passages, and a local Windows worker creates a narrated instructional
+Click **Generate video** under a sourced answer. To make another version, click **Generate video again** or type “generate the video again” in the same chat. A storyboard is
+written from the question and passages, and a local Windows worker creates a narrated instructional
 video. The finished answer includes an inline player, optional English captions, and MP4 download.
 
 `launch.bat` starts the worker with the stack. It expects Node and FFmpeg on PATH,
@@ -116,6 +116,12 @@ Chrome, and the sibling `../Insta Github Interesting Projects/Explainroo` checko
 with local npm dependencies installed. The worker keeps models and caches under that
 checkout's `.cache/` folder and generated files under this project's `video-jobs/` on M:.
 If a render fails, its `render.log` is in that answer's job folder.
+
+**Credits**
+
+[Explainroo by Vincent Schmalbach](https://github.com/vincentsch/explainroo)
+provides the rendering engine. The vertical animation and storytelling reference is
+[CoreSpear's “Why AI Coding Agents Trade RAG for Agentic Search”](https://www.instagram.com/reel/DgiDCLOhXUa/).
 
 ## Backups
 

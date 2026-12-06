@@ -1,6 +1,7 @@
-export const APP_VERSION = "1.2.6";
+export const APP_VERSION = "1.2.7";
 
 const completed = [
+  { version: "1.2.7", date: "2026-12-06", changes: ["Route video commands in chat to the renderer and let users regenerate an existing video."] },
   { version: "1.2.6", date: "2026-12-05", changes: ["Explain how each improvement works with timed diagrams, worked formulas, or charts."] },
   { version: "1.2.5", date: "2026-12-05", changes: ["Explain one base product through successive improvements and end with a recap of their benefits."] },
   { version: "1.2.4", date: "2026-12-05", changes: ["Show the current solution, its problem, and the next solution in sync with narrated cues.", "Add on-screen captions to rendered explainer videos."] },
