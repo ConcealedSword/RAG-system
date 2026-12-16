@@ -1,6 +1,10 @@
-export const APP_VERSION = "1.2.7";
+export const APP_VERSION = "1.2.11";
 
 const completed = [
+  { version: "1.2.11", date: "2026-12-08", changes: ["Render headings, emphasis and numbered lists in chat answers while preserving source citations."] },
+  { version: "1.2.10", date: "2026-12-08", changes: ["Preserve indexed research when exported files receive descriptive names."] },
+  { version: "1.2.9", date: "2026-12-08", changes: ["Automatically ingest completed Research Assistant exports from AI Notes/Research."] },
+  { version: "1.2.8", date: "2026-12-06", changes: ["Start RAG inside Jarvis Workspace and verify backups during Git Bash shutdown."] },
   { version: "1.2.7", date: "2026-12-06", changes: ["Route video commands in chat to the renderer and let users regenerate an existing video."] },
   { version: "1.2.6", date: "2026-12-05", changes: ["Explain how each improvement works with timed diagrams, worked formulas, or charts."] },
   { version: "1.2.5", date: "2026-12-05", changes: ["Explain one base product through successive improvements and end with a recap of their benefits."] },

@@ -2,6 +2,22 @@
 
 App release numbers are separate from the specification revision numbers in `notes-rag-version-history.md`. The version displayed in the app is defined in `frontend/src/pages/UpdatesPage.tsx`. Update this log and the in-app version and release notes whenever an approved change is made. Record planned work separately and do not describe it as completed.
 
+## 1.2.11 — 2026-12-08
+
+- Render headings, italic text and numbered lists in chat answers while keeping statement-level source links.
+
+## 1.2.10 — 2026-12-08
+
+- Preserve the existing indexed document when a research export receives a topic-based filename.
+
+## 1.2.9 — 2026-12-08
+
+- Automatically queue new and changed Research Assistant exports in `AI Notes/Research`; retry when the RAG system is running, without automatically removing deleted documents.
+
+## 1.2.8 — 2026-12-06
+
+- Add headless startup for Jarvis Workspace and fix backup checksums under Git Bash. Verified safe stop, Docker restart, restore, and healthy startup.
+
 ## 1.2.7 — 2026-12-06
 
 - Route standalone video commands to the renderer. Keep the last successful MP4 when a new render fails.

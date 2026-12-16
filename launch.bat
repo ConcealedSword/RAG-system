@@ -1,5 +1,7 @@
 @echo off
 setlocal enabledelayedexpansion
+set "JARVIS_HEADLESS="
+if /i "%~1"=="--headless" set "JARVIS_HEADLESS=1"
 
 cd /d "%~dp0"
 
@@ -12,7 +14,7 @@ docker info >nul 2>&1
 if errorlevel 1 (
     echo [ERROR] Docker does not appear to be running.
     echo Please start Docker Desktop and try again.
-    pause
+    if not defined JARVIS_HEADLESS pause
     exit /b 1
 )
 
@@ -21,7 +23,7 @@ call "%~dp0..\docker-images\ensure-images.bat" python:3.11-slim node:20-slim pos
 if errorlevel 1 (
     echo [ERROR] A required Docker image could not be loaded or downloaded.
     echo Check your internet connection, or run docker-images\save-images.ps1 on a PC that has the images.
-    pause
+    if not defined JARVIS_HEADLESS pause
     exit /b 1
 )
 
@@ -31,7 +33,7 @@ if errorlevel 1 (
     echo [ERROR] Docker cannot see the project files on the M: drive.
     echo This usually means the VeraCrypt M: drive was unlocked AFTER Docker Desktop started.
     echo Fix: make sure M: is unlocked, then fully quit and restart Docker Desktop, then run this again.
-    pause
+    if not defined JARVIS_HEADLESS pause
     exit /b 1
 )
 
@@ -69,7 +71,7 @@ if errorlevel 1 (
 
 if not exist "C:\Program Files\Git\bin\bash.exe" (
     echo [ERROR] Git Bash is required for safe portable handoff. Startup stopped.
-    pause
+    if not defined JARVIS_HEADLESS pause
     exit /b 1
 )
 for /f "delims=" %%c in ('docker compose ps --status running -q api') do (
@@ -81,7 +83,7 @@ echo Selecting the latest complete backup on M:...
 powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0backend\backup-service\backup_scripts\portable-state.ps1" -Mode Prepare -UseLatestBackup
 if errorlevel 1 (
     echo [ERROR] Backup selection failed. The app was not started.
-    pause
+    if not defined JARVIS_HEADLESS pause
     exit /b 1
 )
 set "PORTABLE_TS="
@@ -108,7 +110,7 @@ for /l %%i in (1,1,30) do (
 )
 if not "%STORAGE_READY%"=="1" (
     echo [ERROR] Storage services were not ready. Startup stopped.
-    pause
+    if not defined JARVIS_HEADLESS pause
     exit /b 1
 )
 
@@ -116,7 +118,7 @@ if not "%STORAGE_READY%"=="1" (
 echo yes| "C:\Program Files\Git\bin\bash.exe" -lc "./backend/backup-service/backup_scripts/restore.sh %PORTABLE_TS%"
 if errorlevel 1 (
     echo [ERROR] Restore failed. Startup stopped to protect your data.
-    pause
+    if not defined JARVIS_HEADLESS pause
     exit /b 1
 )
 powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0backend\backup-service\backup_scripts\portable-state.ps1" -Mode Activate
@@ -135,7 +137,7 @@ echo Starting containers ^(docker compose up --build -d --renew-anon-volumes^) .
 docker compose up --build -d --renew-anon-volumes
 if errorlevel 1 (
     echo [ERROR] docker compose failed to start. See output above.
-    pause
+    if not defined JARVIS_HEADLESS pause
     exit /b 1
 )
 
@@ -162,11 +164,16 @@ if "%API_READY%"=="1" (
     echo    API      : http://localhost:8100/health
     echo    Qdrant   : http://localhost:6433/dashboard
     echo ============================================
-    start "" http://localhost:3110
+    if not defined JARVIS_HEADLESS start "" http://localhost:3110
 ) else (
     echo [WARNING] API did not report healthy within the wait window.
     echo Check status with: docker compose ps
     echo Check logs with:   docker compose logs -f api
+)
+
+if defined JARVIS_HEADLESS (
+    if "%API_READY%"=="1" exit /b 0
+    exit /b 1
 )
 
 :menu
@@ -196,11 +203,11 @@ goto menu
 call "%~dp0stop.bat"
 if errorlevel 1 (
     echo [ERROR] Safe shutdown failed. The stack may still be running; check the messages above.
-    pause
+    if not defined JARVIS_HEADLESS pause
     exit /b 1
 )
 echo Stack stopped after backup.
-pause
+if not defined JARVIS_HEADLESS pause
 exit /b 0
 
 :do_exit

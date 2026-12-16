@@ -7,7 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from minio import Minio
 from qdrant_client import QdrantClient
 
-from . import ai_provider, health_monitor
+from . import ai_provider, health_monitor, research_importer
 from .event_log import log_system_event
 from .routers import ai as ai_router, chat, images, ingestion, logs, map as map_router, quality, retrieval, settings, videos
 
@@ -36,6 +36,7 @@ app.add_middleware(
 def on_startup():
     log_system_event("startup", "api", {"version": "v1.0"})
     health_monitor.start()
+    research_importer.start()
 
 
 def _postgres_dsn() -> str:

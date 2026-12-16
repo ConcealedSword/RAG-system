@@ -37,7 +37,14 @@ function Get-BackupHashes($stamp) {
     foreach ($name in ($files | Select-Object -Unique)) {
         $file = Join-Path $base $name
         if (-not (Test-Path -LiteralPath $file -PathType Leaf) -or (Get-Item -LiteralPath $file).Length -eq 0) { throw "Backup is missing $name." }
-        $hashes[$name] = (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash
+        $stream = [System.IO.File]::OpenRead($file)
+        $sha = [System.Security.Cryptography.SHA256]::Create()
+        try {
+            $hashes[$name] = [BitConverter]::ToString($sha.ComputeHash($stream)).Replace('-', '')
+        } finally {
+            $sha.Dispose()
+            $stream.Dispose()
+        }
     }
     return $hashes
 }

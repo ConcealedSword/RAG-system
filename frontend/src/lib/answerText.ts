@@ -10,11 +10,14 @@ export type Seg =
   | { t: "text"; v: string }
   | { t: "code"; v: string }
   | { t: "bold"; v: string }
+  | { t: "italic"; v: string }
   | { t: "math"; v: string }
   | { t: "cite"; docs: string[] };
 export type Block =
   | { k: "p"; segs: Seg[] }
+  | { k: "heading"; segs: Seg[] }
   | { k: "ul"; items: Seg[][] }
+  | { k: "ol"; items: Seg[][] }
   | { k: "pre"; v: string }
   | { k: "math"; v: string };
 
@@ -35,13 +38,14 @@ const INLINE_MATH = /\\\(([\s\S]+?)\\\)|\$([^$\n]+?)\$/g;
 
 function inline(text: string): Seg[] {
   const out: Seg[] = [];
-  const re = /(`[^`]+`|\*\*[^*]+\*\*|\\\([\s\S]+?\\\)|\$[^$\n]+?\$)/g;
+  const re = /(`[^`]+`|\*\*[^*]+\*\*|\*[^*\n]+\*|\\\([\s\S]+?\\\)|\$[^$\n]+?\$)/g;
   let last = 0, m: RegExpExecArray | null;
   while ((m = re.exec(text))) {
     const tok = m[0];
     let seg: Seg | null;
     if (tok.startsWith("`")) seg = { t: "code", v: tok.slice(1, -1) };
     else if (tok.startsWith("**")) seg = { t: "bold", v: tok.slice(2, -2) };
+    else if (tok.startsWith("*")) seg = { t: "italic", v: tok.slice(1, -1) };
     else if (tok.startsWith("\\(")) seg = { t: "math", v: tok.slice(2, -2).trim() };
     else seg = looksLikeFormula(tok.slice(1, -1)) ? { t: "math", v: tok.slice(1, -1) } : null;
     if (!seg) continue; // not a formula: leave it as ordinary text
@@ -83,7 +87,7 @@ export function buildBlocks(answer: string, citations: Citation[], docNo: Record
 
   // 2. paragraphs / lists, keeping every sentence addressable
   interface Unit { sents: string[]; assigned: Set<string>[] }
-  type Staged = { k: "p"; unit: Unit } | { k: "ul"; units: Unit[] } | { k: "pre"; v: string } | { k: "math"; v: string };
+  type Staged = { k: "p"; unit: Unit } | { k: "heading"; unit: Unit } | { k: "ul"; units: Unit[] } | { k: "ol"; units: Unit[] } | { k: "pre"; v: string } | { k: "math"; v: string };
   const blocks: Staged[] = [];
   const mk = (text: string): Unit => {
     const sents = sentences(text.trim());
@@ -92,12 +96,14 @@ export function buildBlocks(answer: string, citations: Citation[], docNo: Record
   for (const r of raw) {
     if (r.k === "code") { blocks.push({ k: "pre", v: r.v }); continue; }
     if (r.k === "math") { blocks.push({ k: "math", v: r.v }); continue; }
-    let para: string[] = [], list: string[] = [];
+    let para: string[] = [], list: string[] = [], listKind: "ul" | "ol" = "ul";
     const flushP = () => { if (para.length) blocks.push({ k: "p", unit: mk(para.join(" ")) }); para = []; };
-    const flushL = () => { if (list.length) blocks.push({ k: "ul", units: list.map(mk) }); list = []; };
+    const flushL = () => { if (list.length) blocks.push({ k: listKind, units: list.map(mk) }); list = []; };
     for (const line of r.v.split("\n")) {
-      const li = line.match(/^\s*(?:[-*•]|\d+[.)])\s+(.*)$/);
-      if (li) { flushP(); list.push(li[1]); }
+      const heading = line.match(/^\s*#{1,6}\s+(.+)$/);
+      const li = line.match(/^\s*([-*•]|\d+[.)])\s+(.*)$/);
+      if (heading) { flushP(); flushL(); blocks.push({ k: "heading", unit: mk(heading[1]) }); }
+      else if (li) { flushP(); const kind = /^\d/.test(li[1]) ? "ol" : "ul"; if (list.length && kind !== listKind) flushL(); listKind = kind; list.push(li[2]); }
       else if (!line.trim()) { flushP(); flushL(); }
       else {
         flushL();
@@ -112,8 +118,8 @@ export function buildBlocks(answer: string, citations: Citation[], docNo: Record
   // 3. attach each citation to its best-matching sentence
   const all: { u: Unit; i: number; s: string }[] = [];
   blocks.forEach((b) => {
-    if (b.k === "p") b.unit.sents.forEach((s, i) => all.push({ u: b.unit, i, s }));
-    if (b.k === "ul") b.units.forEach((u) => u.sents.forEach((s, i) => all.push({ u, i, s })));
+    if (b.k === "p" || b.k === "heading") b.unit.sents.forEach((s, i) => all.push({ u: b.unit, i, s }));
+    if (b.k === "ul" || b.k === "ol") b.units.forEach((u) => u.sents.forEach((s, i) => all.push({ u, i, s })));
   });
   for (const c of citations) {
     if (!c.document_id || !docNo[c.document_id]) continue;
@@ -135,7 +141,7 @@ export function buildBlocks(answer: string, citations: Citation[], docNo: Record
     return segs;
   };
   return blocks.map((b): Block =>
-    b.k === "pre" || b.k === "math" ? b : b.k === "p" ? { k: "p", segs: render(b.unit) } : { k: "ul", items: b.units.map(render) }
+    b.k === "pre" || b.k === "math" ? b : b.k === "p" || b.k === "heading" ? { k: b.k, segs: render(b.unit) } : { k: b.k, items: b.units.map(render) }
   );
 }
 

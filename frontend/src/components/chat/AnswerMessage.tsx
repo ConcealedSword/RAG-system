@@ -25,6 +25,7 @@ function Segs({ segs, docNo, onCite, onHover }: { segs: Seg[]; docNo: Record<str
         s.t === "text" ? <span key={i}>{s.v}</span>
         : s.t === "code" ? <code key={i}>{s.v}</code>
         : s.t === "bold" ? <strong key={i}>{s.v}</strong>
+        : s.t === "italic" ? <em key={i}>{s.v}</em>
         : s.t === "math" ? <MathText key={i} tex={s.v} />
         : (
           <span key={i}>
@@ -96,6 +97,8 @@ export default function AnswerMessage({ turn, current, isLast, onShowMap, onOpen
             b.k === "pre" ? <pre key={i}><code>{b.v}</code></pre>
             : b.k === "math" ? <MathText key={i} tex={b.v} display />
             : b.k === "ul" ? <ul key={i}>{b.items.map((it, j) => <li key={j}><Segs segs={it} docNo={docNo} onCite={(d) => openDoc(d)} onHover={onHover} /></li>)}</ul>
+            : b.k === "ol" ? <ol key={i}>{b.items.map((it, j) => <li key={j}><Segs segs={it} docNo={docNo} onCite={(d) => openDoc(d)} onHover={onHover} /></li>)}</ol>
+            : b.k === "heading" ? <h3 key={i}><Segs segs={b.segs} docNo={docNo} onCite={(d) => openDoc(d)} onHover={onHover} /></h3>
             : <p key={i}><Segs segs={b.segs} docNo={docNo} onCite={(d) => openDoc(d)} onHover={onHover} /></p>
           )}
         </div>

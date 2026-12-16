@@ -127,6 +127,7 @@ function AnswerBody({ text }: { text: string }) {
       g.t === "text" ? <span key={i}>{g.v}</span>
       : g.t === "code" ? <code key={i}>{g.v}</code>
       : g.t === "bold" ? <strong key={i}>{g.v}</strong>
+      : g.t === "italic" ? <em key={i}>{g.v}</em>
       : g.t === "math" ? <MathText key={i} tex={g.v} />
       : null
     );
@@ -136,6 +137,8 @@ function AnswerBody({ text }: { text: string }) {
         b.k === "pre" ? <pre key={i}><code>{b.v}</code></pre>
         : b.k === "math" ? <MathText key={i} tex={b.v} display />
         : b.k === "ul" ? <ul key={i}>{b.items.map((it, j) => <li key={j}>{inline(it)}</li>)}</ul>
+        : b.k === "ol" ? <ol key={i}>{b.items.map((it, j) => <li key={j}>{inline(it)}</li>)}</ol>
+        : b.k === "heading" ? <h3 key={i}>{inline(b.segs)}</h3>
         : <p key={i}>{inline(b.segs)}</p>
       )}
     </div>
